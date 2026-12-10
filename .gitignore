@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.kilo
+.pytest_cache
+.venv
+
+# Database CA certificates (download per environment)
+certs/

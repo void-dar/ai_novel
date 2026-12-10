@@ -1,0 +1,1581 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#eee5d4">
+  <title>Marginalia — story workspace</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <style>
+    :root {
+      /* Ink & parchment — a quiet writer's desk */
+      --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+      --font-text: "Avenir Next", Avenir, "Segoe UI", sans-serif;
+      --step--1: .78rem; --step-0: .875rem; --step-1: 1rem;
+      --step-2: 1.25rem; --step-3: 1.563rem; --step-4: 1.953rem;
+      --step-5: 2.441rem; --step-6: 3.052rem;
+      --space-3xs: .25rem; --space-2xs: .5rem; --space-xs: .75rem;
+      --space-s: 1rem; --space-m: 1.5rem; --space-l: 2rem;
+      --space-xl: 3rem; --space-2xl: 4.5rem; --space-3xl: 7rem;
+      --paper: #eee5d4; --page: #f8f3e9; --sheet: #fffdf8;
+      --ink: #29231e; --ink-2: #554b40; --ink-3: #695a49;
+      --line: #d8cdbb; --rail: #292722; --rail-2: #38342e;
+      --rail-text: #f1e9dc; --rail-muted: #c8bca9;
+      --brass: #8a6b37; --oxblood: #783e3a; --success: #365b46;
+      --radius: 2px; --border: 1px solid var(--line);
+      --shadow: none;
+      --dur-fast: 120ms; --dur: 220ms; --dur-slow: 420ms;
+      --ease: cubic-bezier(.2, 0, 0, 1); --ease-out: cubic-bezier(.16, 1, .3, 1);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { min-height: 100%; background: var(--paper); }
+    body { min-width: 320px; min-height: 100dvh; margin: 0; color: var(--ink); background: var(--paper); font: var(--step-0)/1.5 var(--font-text); }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; }
+    :focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
+    .skip-link { position: fixed; z-index: 20; top: var(--space-s); left: var(--space-s); transform: translateY(-180%); padding: var(--space-2xs) var(--space-s); color: var(--sheet); background: var(--rail); }
+    .skip-link:focus { transform: translateY(0); }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+    #app { min-height: 100dvh; display: grid; grid-template-columns: 17rem minmax(22rem, 1fr) 19rem; }
+    #app.left-collapsed { grid-template-columns: 5rem minmax(22rem, 1fr) 19rem; }
+    #app.right-collapsed { grid-template-columns: 17rem minmax(22rem, 1fr) 5rem; }
+    #app.left-collapsed.right-collapsed { grid-template-columns: 5rem minmax(22rem, 1fr) 5rem; }
+    .rail { min-width: 0; max-height: 100dvh; overflow-y: auto; }
+    .left-rail { padding: var(--space-l) var(--space-m); color: var(--rail-text); background: var(--rail); }
+    .right-rail { padding: var(--space-l) var(--space-m); background: #e7dcc9; border-left: var(--border); }
+    .right-rail .rail-message { color: var(--ink-2); }
+    .left-rail :focus-visible { outline-color: var(--rail-text); }
+    .desktop-rail-toggle { display: inline-flex; min-height: 2.75rem; align-items: center; justify-content: center; border: 1px solid #62594d; padding: var(--space-2xs); color: var(--rail-text); background: transparent; }
+    .right-rail .desktop-rail-toggle { border-color: var(--line); color: var(--ink); }
+    .left-collapsed .left-rail { padding-inline: var(--space-xs); }
+    .left-collapsed .left-rail .brand { justify-content: center; padding-bottom: 0; border: 0; }
+    .left-collapsed .left-rail .brand > div, .left-collapsed .left-rail .rail-content { display: none; }
+    .left-collapsed .left-rail .desktop-rail-toggle { width: 100%; }
+    .right-collapsed .right-rail { padding-inline: var(--space-xs); }
+    .right-collapsed .right-rail-heading { justify-content: center; }
+    .right-collapsed .right-rail-heading h2, .right-collapsed .right-rail-inner { display: none; }
+    .right-collapsed .right-rail .desktop-rail-toggle { width: 100%; }
+    .brand { display: flex; justify-content: space-between; align-items: start; gap: var(--space-xs); padding-bottom: var(--space-m); border-bottom: 1px solid #514b41; }
+    .brand-name { margin: 0; color: var(--rail-text); font: var(--step-3)/1.05 var(--font-display); letter-spacing: -.025em; }
+    .brand-note { margin: var(--space-3xs) 0 0; color: var(--rail-muted); font-size: var(--step--1); letter-spacing: .09em; text-transform: uppercase; }
+    .section-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-xs); margin: var(--space-l) 0 var(--space-s); }
+    .section-heading h2, .rail-heading { margin: 0; font: 600 var(--step--1)/1.35 var(--font-text); letter-spacing: .12em; text-transform: uppercase; }
+    .rail-heading { color: var(--ink-2); }
+    .quiet-button, .text-button { min-height: 2.75rem; border: 1px solid transparent; border-radius: var(--radius); padding: var(--space-2xs) var(--space-xs); color: inherit; background: transparent; }
+    .quiet-button:hover, .text-button:hover { background: rgb(255 255 255 / 8%); }
+    .small-button { min-height: 2.75rem; padding-inline: var(--space-xs); border: 1px solid #766a59; color: var(--rail-text); background: transparent; font-size: var(--step--1); }
+    .small-button:hover { background: var(--rail-2); }
+    .story-select, .field-control, .chapter-search { width: 100%; min-height: 2.75rem; border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-2xs) var(--space-xs); color: var(--ink); background: var(--sheet); }
+    .left-rail .story-select, .left-rail .chapter-search { border-color: #62594d; color: var(--rail-text); background: var(--rail-2); }
+    .left-rail option { color: var(--ink); background: var(--sheet); }
+    .field-label { display: block; margin-bottom: var(--space-3xs); color: var(--ink-2); font-size: var(--step--1); font-weight: 600; }
+    .left-rail .field-label { color: var(--rail-muted); }
+    .create-form { margin-top: var(--space-s); padding-top: var(--space-s); border-top: 1px solid #514b41; }
+    .create-form[hidden] { display: none; }
+    .create-form .field-control { color: var(--rail-text); background: var(--rail-2); border-color: #62594d; }
+    .create-form-actions { display: flex; align-items: center; gap: var(--space-2xs); margin-top: var(--space-xs); }
+    .primary-button { min-height: 2.75rem; border: 1px solid var(--oxblood); border-radius: var(--radius); padding: var(--space-2xs) var(--space-s); color: #fffaf2; background: var(--oxblood); font-weight: 600; transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+    .primary-button:hover:not(:disabled) { background: #63312f; }
+    .primary-button:active:not(:disabled) { transform: translateY(1px); }
+    .primary-button:disabled { opacity: .62; }
+    .chapter-search-wrap { margin-top: var(--space-l); }
+    .chapter-list { display: grid; gap: var(--space-3xs); margin: var(--space-xs) 0 0; padding: 0; list-style: none; }
+    .chapter-item { width: 100%; min-height: 2.75rem; display: flex; justify-content: space-between; align-items: center; gap: var(--space-xs); border: 1px solid transparent; border-radius: var(--radius); padding: var(--space-2xs) var(--space-xs); color: var(--rail-muted); background: transparent; text-align: left; }
+    .chapter-item:hover { color: var(--rail-text); background: var(--rail-2); }
+    .chapter-item[aria-current="page"] { border-left: 2px solid #b3945b; color: var(--rail-text); background: #39352e; }
+    .chapter-item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chapter-number { color: #d4bd8c; font-variant-numeric: tabular-nums; }
+    .chapter-search-label { margin-bottom: var(--space-2xs); }
+    .rail-message { margin: var(--space-s) 0; color: var(--rail-muted); font-size: var(--step--1); }
+    .rail-error { color: #f0c2b9; }
+    .rail-retry { margin-top: var(--space-2xs); }
+    .workspace { min-width: 0; min-height: 100dvh; display: flex; flex-direction: column; }
+    .topbar { min-height: 4.5rem; display: flex; justify-content: space-between; align-items: center; gap: var(--space-s); padding: var(--space-s) var(--space-l); border-bottom: var(--border); background: var(--page); }
+    .location { min-width: 0; }
+    .eyebrow { margin: 0 0 var(--space-3xs); color: var(--ink-3); font-size: var(--step--1); letter-spacing: .11em; text-transform: uppercase; }
+    .topbar h1 { overflow: hidden; margin: 0; font: 600 var(--step-2)/1.2 var(--font-display); text-overflow: ellipsis; white-space: nowrap; }
+    .toolbar { display: flex; align-items: center; gap: var(--space-2xs); flex: 0 0 auto; }
+    .toolbar-button { min-width: 2.75rem; min-height: 2.75rem; border: var(--border); border-radius: var(--radius); padding: var(--space-2xs); color: var(--ink); background: transparent; }
+    .toolbar-button:hover:not(:disabled) { background: var(--paper); }
+    .font-readout { min-width: 4.7rem; color: var(--ink-3); font-size: var(--step--1); text-align: center; font-variant-numeric: tabular-nums; }
+    .reader-scroll { flex: 1; padding: var(--space-l); overflow-y: auto; }
+    .reader { width: min(100%, 52rem); min-height: 100%; margin-inline: auto; padding: clamp(var(--space-l), 6vw, var(--space-2xl)); border: 1px solid #e4d9c7; background: var(--sheet); box-shadow: var(--shadow); }
+    .reader-kicker { margin: 0 0 var(--space-s); color: var(--brass); font: 600 var(--step--1)/1.4 var(--font-text); letter-spacing: .14em; text-transform: uppercase; }
+    .chapter-title { margin: 0; color: var(--ink); font: 400 var(--step-5)/1.12 var(--font-display); letter-spacing: -.025em; text-wrap: balance; }
+    .chapter-rule { width: 4rem; margin: var(--space-l) 0; border: 0; border-top: 2px solid var(--brass); }
+    .chapter-text { color: #342d26; font: 1.125rem/1.9 var(--font-display); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .reader-empty { max-width: 36rem; margin: clamp(var(--space-xl), 15vh, var(--space-3xl)) auto; text-align: center; }
+    .reader-empty h2 { margin: 0; font: 400 var(--step-4)/1.2 var(--font-display); }
+    .reader-empty p { color: var(--ink-2); }
+    .reader-status { min-height: 3rem; display: flex; align-items: center; justify-content: center; gap: var(--space-xs); color: var(--ink-3); text-align: center; }
+    .reader-error { color: var(--oxblood); }
+    .chapter-navigation { display: flex; justify-content: space-between; gap: var(--space-s); margin-top: var(--space-xl); padding-top: var(--space-s); border-top: var(--border); }
+    .nav-button { min-height: 2.75rem; border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-2xs) var(--space-s); color: var(--ink); background: transparent; }
+    .nav-button:hover:not(:disabled) { background: var(--paper); }
+    .nav-button:disabled { color: #887d6e; opacity: .65; }
+    .right-rail-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-xs); }
+    .right-intro { margin: var(--space-xs) 0 var(--space-l); color: var(--ink-2); font: var(--step-1)/1.55 var(--font-display); }
+    .spec-summary { display: grid; gap: var(--space-m); margin: 0; }
+    .spec-summary div { padding-bottom: var(--space-s); border-bottom: var(--border); }
+    .spec-summary dt { margin-bottom: var(--space-3xs); color: var(--ink-3); font-size: var(--step--1); letter-spacing: .09em; text-transform: uppercase; }
+    .spec-summary dd { margin: 0; color: var(--ink); font: var(--step-1)/1.5 var(--font-display); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .spec-summary dd.empty-value { color: var(--ink-3); font-style: italic; }
+    .status-note { margin-top: var(--space-l); padding-top: var(--space-s); border-top: 1px solid #cfc2ae; color: var(--ink-2); font-size: var(--step--1); }
+    .status-line { display: flex; justify-content: space-between; gap: var(--space-xs); margin: var(--space-2xs) 0; }
+    .status-value { color: var(--ink); font-weight: 600; }
+    .save-success { color: var(--success); }
+    .global-error { margin: var(--space-s) var(--space-l) 0; padding: var(--space-s); border-left: 3px solid var(--oxblood); color: var(--oxblood); background: #f4e9df; }
+    .global-error button { min-height: 2.75rem; margin-left: var(--space-xs); border: 0; color: inherit; background: transparent; text-decoration: underline; }
+    .spec-dialog { width: min(48rem, calc(100% - var(--space-l))); max-height: min(88dvh, 60rem); overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-l); color: var(--ink); background: var(--page); box-shadow: var(--shadow); }
+    .spec-dialog::backdrop { background: rgb(32 27 23 / 58%); }
+    .dialog-heading { display: flex; justify-content: space-between; align-items: start; gap: var(--space-s); margin-bottom: var(--space-s); }
+    .dialog-heading h2 { margin: 0; font: 400 var(--step-4)/1.2 var(--font-display); }
+    .dialog-heading p { margin: var(--space-2xs) 0 0; color: var(--ink-2); font-size: var(--step--1); }
+    .close-button { width: 2.75rem; height: 2.75rem; border: var(--border); color: var(--ink); background: transparent; font-size: var(--step-2); }
+    .spec-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-s); }
+    .form-section { grid-column: 1 / -1; margin: var(--space-s) 0 0; padding: 0 0 var(--space-2xs); border: 0; border-bottom: var(--border); color: var(--brass); font-size: var(--step--1); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    .form-field { min-width: 0; }
+    .form-field.wide { grid-column: 1 / -1; }
+    .field-control { display: block; }
+    textarea.field-control { min-height: 5.5rem; resize: vertical; }
+    .form-field.has-error .field-control { border-color: var(--oxblood); }
+    .field-error { margin: var(--space-3xs) 0 0; color: var(--oxblood); font-size: var(--step--1); }
+    .form-error-summary { grid-column: 1 / -1; margin: 0; color: var(--oxblood); }
+    .dialog-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2xs); grid-column: 1 / -1; padding-top: var(--space-s); border-top: var(--border); }
+    .secondary-button { min-height: 2.75rem; border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-2xs) var(--space-s); color: var(--ink); background: transparent; }
+    .secondary-button:hover { background: var(--paper); }
+    .icon-label { font-size: var(--step--1); }
+    .dark-reading { --page: #302d29; --sheet: #37332e; --paper: #292622; --ink: #f0e7d8; --ink-2: #d0c4b2; --ink-3: #b8aa96; --line: #595147; --brass: #d0ae70; --success: #a4c4a5; color: var(--ink); }
+    .dark-reading .right-rail { background: #302d29; }
+    .dark-reading .chapter-text { color: #e8ddca; }
+    .dark-reading .reader { border-color: #51483d; }
+    .dark-reading .nav-button:hover:not(:disabled), .dark-reading .toolbar-button:hover:not(:disabled), .dark-reading .secondary-button:hover { background: #454039; }
+    .dark-reading .global-error { color: #f0c2b9; background: #493532; }
+    .mobile-rail-toggle { display: none; }
+    .mobile-story-name { display: none; }
+    [hidden] { display: none !important; }
+    @media (max-width: 1120px) {
+      #app { grid-template-columns: 15rem minmax(20rem, 1fr); }
+      #app.left-collapsed { grid-template-columns: 5rem minmax(20rem, 1fr); }
+      #app.right-collapsed { grid-template-columns: 15rem minmax(20rem, 1fr); }
+      #app.left-collapsed.right-collapsed { grid-template-columns: 5rem minmax(20rem, 1fr); }
+      .right-rail { grid-column: 1 / -1; max-height: none; border-top: var(--border); border-left: 0; padding: var(--space-m) var(--space-l); }
+      .right-collapsed .right-rail { grid-column: 2; justify-self: end; width: 5rem; }
+      .right-collapsed .right-rail { padding: var(--space-xs); }
+      .right-collapsed .right-rail-heading { justify-content: center; }
+      .right-rail-inner { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(12rem, .8fr); gap: var(--space-l); align-items: start; }
+      .right-intro { margin-bottom: var(--space-s); }
+      .spec-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-s); }
+      .spec-summary div { padding-bottom: var(--space-2xs); }
+      .status-note { margin-top: 0; padding-top: 0; border-top: 0; }
+    }
+    @media (max-width: 720px) {
+      #app { display: flex; flex-direction: column; }
+      #app.left-collapsed, #app.right-collapsed, #app.left-collapsed.right-collapsed { display: flex; }
+      .desktop-rail-toggle { display: none !important; }
+      .left-collapsed .left-rail, .right-collapsed .right-rail { padding: var(--space-s); }
+      .left-collapsed .left-rail .brand { justify-content: space-between; padding-bottom: 0; }
+      .left-collapsed .left-rail .brand > div { display: block; }
+      .right-collapsed .right-rail-heading { justify-content: space-between; }
+      .right-collapsed .right-rail-heading h2 { display: block; }
+      .right-collapsed .right-rail-inner { display: none; }
+      .topbar { min-height: 4rem; padding: var(--space-xs) var(--space-s); }
+      .topbar h1 { max-width: 48vw; font-size: var(--step-1); }
+      .eyebrow { font-size: .68rem; }
+      .toolbar { gap: var(--space-3xs); }
+      .font-readout { min-width: 3.2rem; font-size: .68rem; }
+      .toolbar-button { min-width: 2.75rem; min-height: 2.75rem; padding: var(--space-3xs); }
+      .left-rail { order: 0; max-height: none; padding: var(--space-s); }
+      .workspace { order: 1; min-height: 65dvh; }
+      .right-rail { order: 2; padding: var(--space-s); }
+      .mobile-rail-toggle { display: inline-flex; min-height: 2.75rem; align-items: center; gap: var(--space-2xs); border: 1px solid #62594d; color: var(--rail-text); background: transparent; }
+      .right-rail-toggle { border-color: var(--line); color: var(--ink); }
+      .left-rail .brand { align-items: center; padding-bottom: 0; border: 0; }
+      .left-rail .brand-name { font-size: var(--step-2); }
+      .left-rail .brand-note { display: none; }
+      .left-rail .rail-content { padding-top: var(--space-s); }
+      .left-rail .rail-content.collapsed { display: none; }
+      .section-heading { margin-top: var(--space-s); }
+      .chapter-search-wrap { margin-top: var(--space-s); }
+      .chapter-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .chapter-item { min-width: 0; }
+      .reader-scroll { padding: var(--space-s); }
+      .reader { min-height: 27rem; padding: var(--space-l) var(--space-s); }
+      .chapter-title { font-size: var(--step-4); }
+      .chapter-text { font-size: 1.0625rem; line-height: 1.8; }
+      .reader-empty { margin: var(--space-xl) auto; }
+      .right-rail-inner { display: block; }
+      .right-rail-inner.collapsed { display: none; }
+      .right-intro { margin-bottom: var(--space-s); }
+      .spec-summary { grid-template-columns: 1fr 1fr; gap: var(--space-s); }
+      .global-error { margin: var(--space-xs) var(--space-s) 0; }
+    }
+    @media (max-width: 420px) {
+      .toolbar .toggle-label { display: none; }
+      .chapter-list { grid-template-columns: 1fr; }
+      .spec-form { grid-template-columns: 1fr; }
+      .form-field, .form-field.wide { grid-column: 1; }
+      .spec-dialog { padding: var(--space-s); }
+      .spec-summary { grid-template-columns: 1fr; }
+      .chapter-navigation { gap: var(--space-2xs); }
+      .nav-button { padding-inline: var(--space-xs); font-size: var(--step--1); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+
+    /* ---------- Focused workspace redesign ---------- */
+    :root {
+      --ui-bg: #f1ece3;
+      --ui-surface: #fffdf8;
+      --ui-surface-2: #f7f1e7;
+      --ui-border: #ded4c5;
+      --ui-muted: #75695c;
+      --ui-shadow: 0 12px 40px rgb(55 43 29 / 7%);
+      --ui-reader-width: 47rem;
+    }
+
+    body { background: var(--ui-bg); }
+    #app {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--ui-bg);
+    }
+
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      min-height: 4.25rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: .75rem 1.25rem;
+      border-bottom: 1px solid var(--ui-border);
+      background: rgb(255 253 248 / 94%);
+      backdrop-filter: blur(14px);
+    }
+    .app-brand {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: .7rem;
+      padding-right: 1rem;
+      border-right: 1px solid var(--ui-border);
+    }
+    .app-brand strong { font: 600 1.25rem/1 var(--font-display); }
+    .app-brand span { color: var(--ui-muted); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; }
+    .app-story {
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .app-story select {
+      max-width: 25rem;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font: 600 1rem/1.2 var(--font-display);
+      outline: 0;
+    }
+    .app-nav {
+      display: flex;
+      align-items: center;
+      gap: .2rem;
+      padding: .2rem;
+      border: 1px solid var(--ui-border);
+      border-radius: 8px;
+      background: var(--ui-surface-2);
+    }
+    .app-nav button, .header-action {
+      min-height: 2.5rem;
+      border: 0;
+      border-radius: 6px;
+      padding: .45rem .75rem;
+      color: var(--ink-2);
+      background: transparent;
+      font-size: .84rem;
+      font-weight: 600;
+    }
+    .app-nav button:hover, .header-action:hover { background: var(--ui-surface); color: var(--ink); }
+    .app-nav button.active {
+      color: var(--ink);
+      background: var(--ui-surface);
+      box-shadow: 0 1px 3px rgb(40 30 20 / 8%);
+    }
+    .header-actions { display: flex; align-items: center; gap: .35rem; }
+    .header-action { border: 1px solid var(--ui-border); }
+
+    .app-main {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .screen {
+      width: min(100%, 72rem);
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+    }
+    .screen-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: end;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .screen-heading h1 {
+      margin: 0;
+      font: 400 clamp(2rem, 4vw, 3rem)/1.05 var(--font-display);
+      letter-spacing: -.03em;
+    }
+    .screen-heading p { margin: .45rem 0 0; color: var(--ui-muted); }
+    .screen-kicker {
+      margin: 0 0 .4rem;
+      color: var(--brass);
+      font-size: .72rem;
+      font-weight: 700;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+    .panel {
+      padding: 1.25rem;
+      border: 1px solid var(--ui-border);
+      border-radius: 10px;
+      background: var(--ui-surface);
+      box-shadow: var(--ui-shadow);
+    }
+    .panel + .panel { margin-top: 1rem; }
+    .panel h2, .panel h3 { margin-top: 0; font-family: var(--font-display); font-weight: 400; }
+    .panel h2 { font-size: 1.55rem; }
+    .panel h3 { font-size: 1.2rem; }
+    .panel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    .panel-grid .wide { grid-column: 1 / -1; }
+    .screen-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+    .muted-copy { color: var(--ui-muted); }
+    .stack { display: grid; gap: 1rem; }
+
+    .reader-screen {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: calc(100dvh - 4.25rem);
+    }
+    .reader-toolbar {
+      width: min(100%, calc(var(--ui-reader-width) + 3rem));
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: .85rem 1.25rem;
+    }
+    .reader-toolbar .chapter-position {
+      min-width: 0;
+      color: var(--ui-muted);
+      font-size: .78rem;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .reader-tools { display: flex; align-items: center; gap: .3rem; }
+    .reader-tools button {
+      min-width: 2.35rem;
+      min-height: 2.35rem;
+      border: 1px solid var(--ui-border);
+      border-radius: 6px;
+      color: var(--ink);
+      background: var(--ui-surface);
+    }
+    .reader-tools button:hover { background: var(--ui-surface-2); }
+    .reader-page {
+      width: min(100%, var(--ui-reader-width));
+      margin: 0 auto;
+      padding: 2.5rem 1.5rem 5rem;
+    }
+    .reader-page.empty {
+      display: grid;
+      place-items: center;
+      min-height: 65vh;
+      text-align: center;
+    }
+    .reader-page article { width: 100%; }
+    .reader-meta {
+      margin: 0 0 1rem;
+      color: var(--brass);
+      font-size: .75rem;
+      font-weight: 700;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    .reader-page h1 {
+      max-width: 42rem;
+      margin: 0;
+      font: 400 clamp(2.5rem, 6vw, 4.4rem)/1.04 var(--font-display);
+      letter-spacing: -.035em;
+      text-wrap: balance;
+    }
+    .reader-page .chapter-rule {
+      width: 4.5rem;
+      margin: 1.75rem 0 2.25rem;
+    }
+    .manuscript {
+      color: #342d26;
+      font: 1.14rem/1.92 var(--font-display);
+      letter-spacing: .002em;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .manuscript::first-letter { font-size: 1.5em; }
+    .reader-bottom {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-top: 3.5rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--ui-border);
+    }
+    .reader-bottom button {
+      min-height: 2.8rem;
+      max-width: 48%;
+      border: 1px solid var(--ui-border);
+      border-radius: 7px;
+      padding: .55rem .9rem;
+      color: var(--ink);
+      background: transparent;
+      text-align: left;
+    }
+    .reader-bottom button:last-child { text-align: right; }
+    .reader-bottom button:hover:not(:disabled) { background: var(--ui-surface-2); }
+    .reader-bottom button:disabled { opacity: .4; }
+
+    .chapter-drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgb(28 23 19 / 42%);
+      backdrop-filter: blur(2px);
+    }
+    .chapter-drawer {
+      position: fixed;
+      z-index: 41;
+      inset: 0 auto 0 0;
+      width: min(23rem, 92vw);
+      display: flex;
+      flex-direction: column;
+      padding: 1.25rem;
+      background: var(--rail);
+      color: var(--rail-text);
+      box-shadow: 16px 0 50px rgb(0 0 0 / 18%);
+    }
+    .drawer-header { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
+    .drawer-header h2 { margin: 0; font: 400 1.45rem/1 var(--font-display); }
+    .drawer-close {
+      width: 2.5rem; height: 2.5rem; border: 1px solid #62594d; color: var(--rail-text); background: transparent;
+    }
+    .drawer-story-tools { display: flex; gap: .4rem; margin: 1rem 0; }
+    .drawer-story-tools button { flex: 1; }
+    .drawer-search { margin-bottom: .75rem; }
+    .drawer-search input {
+      width: 100%; min-height: 2.7rem; border: 1px solid #62594d; padding: .5rem .7rem; color: var(--rail-text); background: var(--rail-2);
+    }
+    .drawer-chapters { flex: 1; min-height: 0; overflow-y: auto; }
+    .drawer-chapters .chapter-list { margin: 0; }
+    .drawer-chapters .chapter-item { min-height: 3.15rem; color: var(--rail-muted); }
+    .drawer-chapters .chapter-item[aria-current="page"] { color: var(--rail-text); }
+    .drawer-create { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #514b41; }
+
+    .progress-strip {
+      display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem;
+    }
+    .pill {
+      display: inline-flex; align-items: center; min-height: 1.8rem; padding: .2rem .55rem;
+      border: 1px solid var(--ui-border); border-radius: 999px; color: var(--ui-muted); background: var(--ui-surface-2); font-size: .75rem;
+    }
+    .generation-live {
+      padding: 1rem;
+      border: 1px solid var(--ui-border);
+      border-radius: 8px;
+      background: var(--ui-surface-2);
+    }
+    .generation-live .reader { width: 100%; margin: 0 0 .75rem; padding: 1rem; border: 1px solid var(--ui-border); box-shadow: none; }
+    .job-list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+    .job-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+      padding: .8rem; border: 1px solid var(--ui-border); border-radius: 7px; background: var(--ui-surface-2);
+    }
+    .job-row small { display: block; margin-top: .2rem; color: var(--ui-muted); }
+
+    .spec-summary-new { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+    .spec-card { padding: .9rem; border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-surface-2); }
+    .spec-card dt { margin-bottom: .35rem; color: var(--ui-muted); font-size: .68rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+    .spec-card dd { margin: 0; font: 1rem/1.45 var(--font-display); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .spec-card.empty-value dd { color: var(--ui-muted); font-style: italic; }
+
+    .book-list { display: grid; gap: .65rem; margin: 0; padding: 0; list-style: none; }
+    .book-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .9rem; border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-surface-2); }
+
+    .dark-reading { --ui-bg: #292622; --ui-surface: #37332e; --ui-surface-2: #302d29; --ui-border: #51483d; --ui-muted: #b8aa96; }
+    .dark-reading .app-header { background: rgb(48 45 41 / 94%); }
+    .dark-reading .manuscript { color: #e8ddca; }
+    .dark-reading .reader-tools button, .dark-reading .reader-bottom button { background: var(--ui-surface); }
+    .dark-reading .reader-tools button:hover, .dark-reading .reader-bottom button:hover:not(:disabled) { background: #454039; }
+
+    @media (max-width: 900px) {
+      .app-nav { display: none; }
+      .spec-summary-new { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 620px) {
+      .app-header { padding: .65rem .75rem; gap: .5rem; }
+      .app-brand { padding-right: .5rem; border-right: 0; }
+      .app-brand span { display: none; }
+      .app-brand strong { font-size: 1.05rem; }
+      .app-story select { max-width: 8rem; font-size: .86rem; }
+      .header-action { padding-inline: .55rem; }
+      .screen { padding: 1.25rem .85rem 3rem; }
+      .screen-heading { align-items: start; flex-direction: column; }
+      .panel-grid, .spec-summary-new { grid-template-columns: 1fr; }
+      .reader-toolbar { padding: .7rem .85rem; }
+      .reader-page { padding: 2rem .85rem 4rem; }
+      .reader-page h1 { font-size: clamp(2.25rem, 12vw, 3.2rem); }
+      .manuscript { font-size: 1.08rem; line-height: 1.84; }
+      .reader-bottom { margin-top: 2.5rem; }
+      .job-row, .book-row { align-items: flex-start; flex-direction: column; }
+    }
+
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#reader-main">Skip to the reader</a>
+  <noscript><p role="alert">Enable JavaScript to use the story workspace.</p></noscript>
+  <div id="app-root">
+  <div id="app" :class="{ 'dark-reading': darkMode }">
+    <header class="app-header">
+      <div class="app-brand">
+        <strong>Marginalia</strong><span>story workspace</span>
+      </div>
+
+      <div class="app-story">
+        <label class="sr-only" for="header-story-picker">Current story</label>
+        <select id="header-story-picker" v-model="selectedStoryId" @change="selectStory" :disabled="initialLoading">
+          <option value="">No story selected</option>
+          <option v-for="story in stories" :key="story.id" :value="String(story.id)">{{ story.display_name }}</option>
+        </select>
+      </div>
+
+      <nav class="app-nav" aria-label="Workspace sections">
+        <button type="button" :class="{ active: currentView === 'reader' }" :aria-current="currentView === 'reader' ? 'page' : null" @click="openView('reader')">Read</button>
+        <button type="button" :class="{ active: currentView === 'generation' }" :aria-current="currentView === 'generation' ? 'page' : null" @click="openView('generation')">Generate</button>
+        <button type="button" :class="{ active: currentView === 'references' }" :aria-current="currentView === 'references' ? 'page' : null" @click="openView('references')">References</button>
+        <button type="button" :class="{ active: currentView === 'story' }" :aria-current="currentView === 'story' ? 'page' : null" @click="openView('story')">Story</button>
+      </nav>
+
+      <div class="header-actions">
+        <button class="header-action" type="button" @click="showChapterDrawer = true" :disabled="!selectedStory">
+          Chapters
+        </button>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <div v-if="apiError" class="global-error" role="alert">
+        {{ apiError }} <button type="button" @click="retryWorkspace">Retry connection</button>
+      </div>
+
+      <!-- READING SCREEN: intentionally contains only the selected chapter. -->
+      <section v-if="currentView === 'reader'" class="reader-screen" aria-labelledby="page-title">
+        <div class="reader-toolbar">
+          <div class="chapter-position">
+            <span v-if="currentChapter">Chapter {{ currentChapter.number }}</span>
+            <span v-else>{{ selectedStory ? selectedStory.display_name : 'Reading room' }}</span>
+          </div>
+          <div class="reader-tools" role="group" aria-label="Reading controls">
+            <button type="button" @click="decreaseFontSize" :disabled="fontSize <= 14" aria-label="Decrease reading text size">A−</button>
+            <span class="font-readout">{{ fontSize }}px</span>
+            <button type="button" @click="increaseFontSize" :disabled="fontSize >= 24" aria-label="Increase reading text size">A+</button>
+            <button type="button" @click="darkMode = !darkMode" :aria-pressed="darkMode">{{ darkMode ? 'Light' : 'Dark' }}</button>
+            <button v-if="currentChapter" type="button" @click="startEditChapter">Edit</button>
+          </div>
+        </div>
+
+        <div class="reader-page" :class="{ empty: !currentChapter || editingChapter }">
+          <article v-if="currentChapter && !chapterError && !editingChapter" aria-label="Chapter text">
+            <p class="reader-meta">Chapter {{ currentChapter.number }}</p>
+            <h1 id="page-title">{{ currentChapter.title || 'Untitled chapter' }}</h1>
+            <hr class="chapter-rule">
+            <div class="manuscript" :style="{ fontSize: fontSize + 'px' }">{{ currentChapter.text }}</div>
+
+            <nav class="reader-bottom" aria-label="Chapter navigation">
+              <button type="button" @click="loadPreviousChapter" :disabled="!hasPreviousChapter">
+                ← {{ hasPreviousChapter ? 'Previous chapter' : 'Beginning' }}
+              </button>
+              <button type="button" @click="loadNextChapter" :disabled="!hasNextChapter">
+                {{ hasNextChapter ? 'Next chapter' : 'End of manuscript' }} →
+              </button>
+            </nav>
+          </article>
+
+          <form v-else-if="currentChapter && editingChapter" class="panel" @submit.prevent="saveChapterEdit" aria-label="Edit chapter">
+            <p class="screen-kicker">Editing chapter {{ currentChapter.number }}</p>
+            <h1 style="font: 400 2rem/1.15 var(--font-display); margin: 0 0 1.5rem;">Edit chapter</h1>
+            <label class="field-label" for="edit-chapter-title">Title</label>
+            <input id="edit-chapter-title" class="field-control" v-model="editChapterTitle" maxlength="500" required>
+            <label class="field-label" for="edit-chapter-text" style="margin-top:1rem;">Chapter text</label>
+            <textarea id="edit-chapter-text" class="field-control" v-model="editChapterText" rows="24" maxlength="200000" required></textarea>
+            <p class="muted-copy">{{ editChapterText.trim().split(/\s+/).filter(Boolean).length }} words. Editing regenerates this chapter's retrieval chunks, so later chapters stay consistent with what a reader actually sees.</p>
+            <p v-if="editChapterError" role="alert" class="reader-error">{{ editChapterError }}</p>
+            <div class="screen-actions">
+              <button class="secondary-button" type="button" @click="cancelEditChapter" :disabled="savingChapterEdit">Cancel</button>
+              <button class="primary-button" type="submit" :disabled="savingChapterEdit">{{ savingChapterEdit ? 'Saving…' : 'Save chapter' }}</button>
+            </div>
+          </form>
+
+          <section v-else-if="chapterError" class="reader-page empty reader-error" role="alert">
+            <div><p class="reader-meta">Reading room</p><h1>This chapter could not be opened.</h1><p>{{ chapterError }}</p><button class="primary-button" type="button" @click="loadChapter(selectedChapterId)">Retry chapter</button></div>
+          </section>
+
+          <section v-else-if="chaptersError" class="reader-page empty reader-error" role="alert">
+            <div><p class="reader-meta">Reading room</p><h1>The chapter list could not be opened.</h1><p>{{ chaptersError }}</p><button class="primary-button" type="button" @click="fetchChapters">Retry chapter list</button></div>
+          </section>
+
+          <section v-else-if="loading || initialLoading" class="reader-page empty" role="status">
+            <div><p class="reader-meta">Reading room</p><h1>{{ initialLoading ? 'Setting the desk…' : 'Opening your chapter…' }}</h1></div>
+          </section>
+
+          <section v-else-if="selectedStory && !chapters.length" class="reader-page empty">
+            <div>
+              <p class="reader-meta">{{ selectedStory.display_name }}</p>
+              <h1>A quiet first page.</h1>
+              <p>There are no chapters here yet. Shape the story in its specification or generate its first chapter.</p>
+              <div class="screen-actions" style="justify-content:center;">
+                <button class="primary-button" type="button" @click="openView('story')">Open story</button>
+                <button class="secondary-button" type="button" @click="openView('generation')">Generate chapter</button>
+              </div>
+            </div>
+          </section>
+
+          <section v-else-if="!stories.length && !initialLoading" class="reader-page empty">
+            <div>
+              <p class="reader-meta">A place for the next story</p>
+              <h1>Begin with a name.</h1>
+              <p>Create a story workspace, then shape its atmosphere, characters, and structure.</p>
+              <button class="primary-button" type="button" @click="openView('story'); showCreateForm = true">Create your first story</button>
+            </div>
+          </section>
+
+          <section v-else class="reader-page empty">
+            <div>
+              <p class="reader-meta">{{ selectedStory ? selectedStory.display_name : 'The manuscript' }}</p>
+              <h1>Choose a chapter to read.</h1>
+              <p>Your reading surface stays clean. Open the chapter shelf to choose what comes next.</p>
+              <button class="primary-button" type="button" @click="showChapterDrawer = true">Open chapters</button>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- GENERATION SCREEN -->
+      <section v-else-if="currentView === 'generation'" class="screen">
+        <div class="screen-heading">
+          <div>
+            <p class="screen-kicker">Writing engine</p>
+            <h1>Generate chapters</h1>
+            <p>{{ selectedStory ? selectedStory.display_name : 'Choose a story first.' }}</p>
+            <p v-if="selectedStory" class="muted-copy">Total spent on this story: ${{ Number(storyCostUsd || 0).toFixed(4) }}</p>
+          </div>
+          <button class="secondary-button" type="button" @click="openView('reader')">Back to reading</button>
+        </div>
+
+        <div v-if="!selectedStory" class="panel">
+          <h2>No story selected</h2><p class="muted-copy">Choose or create a story from the Story screen.</p>
+        </div>
+
+        <div v-else class="stack">
+          <section class="panel">
+            <h2>Continue the story</h2>
+            <p class="muted-copy">Generation uses this story’s specification and accepted chapters. You can leave steering blank.</p>
+            <div class="panel-grid">
+              <div class="wide">
+                <label class="field-label" for="generation-steering">Optional direction</label>
+                <textarea id="generation-steering" class="field-control" v-model="generationSteering" maxlength="2000" rows="3" :disabled="generationActive"></textarea>
+              </div>
+              <div>
+                <label class="field-label" for="generation-chapter-count">Chapters to auto-generate</label>
+                <input id="generation-chapter-count" class="field-control" type="number" min="1" max="100" v-model.number="generationChapterCount" :disabled="generationActive">
+              </div>
+              <div>
+                <label class="field-label" style="display:flex;align-items:center;gap:.5rem;margin-top:1.5rem;">
+                  <input type="checkbox" v-model="generationUseStyleReference" :disabled="generationActive">
+                  Use style reference ({{ availableReferenceBooksCount }} available)
+                </label>
+              </div>
+              <div v-if="generationUseStyleReference" class="wide">
+                <label class="field-label" for="generation-reference-book">Reference book</label>
+                <select id="generation-reference-book" class="field-control" v-model="generationReferenceBookId" :disabled="generationActive">
+                  <option value="">Any available book (rotates through all)</option>
+                  <option v-for="book in referenceBooks" :key="book.id" :value="String(book.id)">{{ book.title }}</option>
+                </select>
+              </div>
+            </div>
+            <p class="muted-copy">Each chapter is validated and auto-published on its own. Anything needing review stops the run there for you to inspect.</p>
+            <div class="screen-actions">
+              <button class="primary-button" type="button" @click="startGeneration" :disabled="generationActive || !specExists || generationStarting">
+                {{ generationStarting ? 'Starting…' : (generationChapterCount > 1 ? `Generate next ${generationChapterCount} chapters` : 'Generate next chapter') }}
+              </button>
+              <button v-if="generationActive" class="secondary-button" type="button" @click="cancelGeneration">Cancel generation</button>
+            </div>
+            <p v-if="generationActive" class="muted-copy">Cancellation is best-effort; an in-flight provider request may finish before it stops.</p>
+            <p v-if="!specExists" class="muted-copy">Add a story specification before generation can start.</p>
+            <p v-if="generationError" role="alert" class="reader-error">{{ generationError }}</p>
+          </section>
+
+          <section v-if="generationJob" class="panel">
+            <h2>Current run</h2>
+            <div class="progress-strip">
+              <span class="pill">{{ generationJob.status.replace('_', ' ') }}</span>
+              <span v-if="generationJob.stage" class="pill">{{ generationJob.stage }}</span>
+              <span class="pill">{{ generationJob.provider_call_count || 0 }} provider calls</span>
+              <span class="pill">{{ generationJob.recovery_attempt_count || 0 }} retries</span>
+              <span class="pill">${{ Number(generationJob.total_cost_usd || 0).toFixed(4) }}</span>
+              <span v-if="generationElapsedText" class="pill">{{ generationElapsedText }}</span>
+            </div>
+            <p>{{ generationStatusText }}</p>
+            <p v-if="generationJob.error_message" role="alert" class="reader-error">{{ generationJob.error_message }}</p>
+
+            <div v-if="canResumeGeneration" class="screen-actions">
+              <button class="primary-button" type="button" @click="startGeneration" :disabled="generationStarting || !specExists">{{ generationStarting ? 'Resuming…' : 'Resume generation' }}</button>
+              <button class="secondary-button" type="button" @click="regenerateChapter" :disabled="generationStarting || !specExists">{{ generationStarting ? 'Starting…' : 'Regenerate chapter' }}</button>
+            </div>
+
+            <section v-if="generationArtifacts.plan" class="generation-live">
+              <h3>{{ generationArtifacts.plan.title }}</h3><p>{{ generationArtifacts.plan.premise }}</p>
+            </section>
+
+            <section v-if="generationArtifacts.contract" style="margin-top:1rem;">
+              <h3>Chapter contract</h3>
+              <p>Target: {{ generationArtifacts.contract.target_word_count }} words</p>
+              <p v-if="sectionProgress.total">Sections written: {{ sectionProgress.written }} of {{ sectionProgress.total }} · ~{{ sectionProgress.words }} words</p>
+              <ul><li v-for="(beat, index) in generationArtifacts.contract.required_beats" :key="'beat-' + index">{{ beat }}</li><li v-for="(change, index) in generationArtifacts.contract.changes_to_validate" :key="'change-' + index">Change to validate: {{ change }}</li></ul>
+            </section>
+
+            <section v-if="liveDraftSections.length" class="generation-live" style="margin-top:1rem;">
+              <div class="screen-heading" style="margin-bottom:.75rem;">
+                <div><h3 style="margin:0;">Read along as it is written</h3><p class="muted-copy">Not yet reviewed or accepted into the story.</p></div>
+                <button class="secondary-button" type="button" @click="showLiveDraft = !showLiveDraft">{{ showLiveDraft ? 'Hide' : 'Show' }}</button>
+              </div>
+              <div v-if="showLiveDraft">
+                <article v-for="section in liveDraftSections" :key="section.order" class="reader" style="width:100%;margin:0 0 .75rem;padding:1rem;">
+                  <h4 style="font:400 1.25rem/1.2 var(--font-display);">{{ section.heading }}</h4>
+                  <div class="chapter-text" style="font-size:1rem;">{{ section.text }}</div>
+                </article>
+                <p v-if="generationJob.stage === 'writing'" class="muted-copy" role="status">Writing the next section…</p>
+              </div>
+            </section>
+
+            <section v-if="generationArtifacts.validation?.findings?.length" style="margin-top:1rem;">
+              <h3>Review findings</h3>
+              <ul><li v-for="(finding, index) in generationArtifacts.validation.findings" :key="index">{{ finding.message }}</li></ul>
+            </section>
+
+            <section v-if="generationDraft && generationJob.status === 'warning_review'" style="margin-top:1rem;">
+              <h3>Draft needs review</h3>
+              <textarea id="generation-draft" class="field-control" v-model="generationDraftText" maxlength="100000" rows="18"></textarea>
+              <p class="muted-copy">{{ draftWordCount }} words{{ draftTargetWords ? ' of ' + draftTargetWords + ' target' : '' }}</p>
+              <div class="screen-actions">
+                <button class="secondary-button" type="button" @click="saveGenerationDraft" :disabled="generationSaving">Save draft</button>
+                <button class="primary-button" type="button" @click="revalidateGenerationDraft" :disabled="generationSaving">Save and revalidate</button>
+              </div>
+            </section>
+          </section>
+
+          <section v-if="pastJobs.length" class="panel">
+            <h2>Past attempts</h2>
+            <ul class="job-list">
+              <li v-for="job in pastJobs" :key="job.id" class="job-row">
+                <div>
+                  <strong>{{ job.status.replace('_', ' ') }}{{ job.stage ? ' · ' + job.stage : '' }}</strong>
+                  <small>{{ new Date(job.created_at).toLocaleString() }}{{ job.error_message ? ' · ' + job.error_message : '' }}</small>
+                </div>
+                <button v-if="!generationActive" class="secondary-button" type="button" @click="reviewJob(job)">Review</button>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </section>
+
+      <!-- REFERENCES SCREEN -->
+      <section v-else-if="currentView === 'references'" class="screen">
+        <div class="screen-heading">
+          <div><p class="screen-kicker">Writer resources</p><h1>Style reference library</h1><p>Reference material is used only as prose-style inspiration, never as story canon.</p></div>
+          <button class="secondary-button" type="button" @click="openView('reader')">Back to reading</button>
+        </div>
+
+        <div v-if="selectedStory" class="stack">
+          <section class="panel">
+            <h2>Available books</h2>
+            <p v-if="referenceBooksError" role="alert" class="reader-error">{{ referenceBooksError }}</p>
+            <ul v-if="referenceBooks.length" class="book-list">
+              <li v-for="book in referenceBooks" :key="book.id" class="book-row">
+                <div><strong>{{ book.title }}</strong><div class="muted-copy">{{ book.author || 'Unknown author' }} · {{ book.chunk_count }} excerpts · {{ book.story_id ? 'this story only' : 'shared library' }}</div></div>
+                <button class="secondary-button" type="button" @click="deleteReferenceBook(book)" :disabled="referenceDeletingId === book.id">{{ referenceDeletingId === book.id ? 'Removing…' : 'Remove' }}</button>
+              </li>
+            </ul>
+            <p v-else-if="!referenceBooksLoading" class="muted-copy">No reference books yet.</p>
+          </section>
+
+          <section class="panel">
+            <h2>Add a book</h2>
+            <div class="panel-grid">
+              <div class="wide"><label class="field-label" for="reference-upload-file">Epub file</label><input id="reference-upload-file" class="field-control" type="file" accept=".epub" @change="onReferenceFileChange" :disabled="referenceUploading"></div>
+              <div><label class="field-label" for="reference-upload-title">Title (optional override)</label><input id="reference-upload-title" class="field-control" type="text" v-model="referenceUploadTitle" :disabled="referenceUploading"></div>
+              <div><label class="field-label" for="reference-upload-scope">Availability</label><select id="reference-upload-scope" class="field-control" v-model="referenceUploadScope" :disabled="referenceUploading"><option value="global">Shared across every story</option><option value="story">This story only</option></select></div>
+            </div>
+            <p v-if="referenceUploadError" role="alert" class="reader-error">{{ referenceUploadError }}</p>
+            <div class="screen-actions"><button class="primary-button" type="button" @click="uploadReferenceBook" :disabled="referenceUploading">{{ referenceUploading ? 'Uploading…' : 'Upload book' }}</button></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- STORY / SPECIFICATION SCREEN -->
+      <section v-else-if="currentView === 'story'" class="screen">
+        <div class="screen-heading">
+          <div><p class="screen-kicker">Workspace</p><h1>Story setup</h1><p>Keep the manuscript separate from the controls that shape it.</p></div>
+          <button class="secondary-button" type="button" @click="openView('reader')">Back to reading</button>
+        </div>
+
+        <section v-if="selectedStory" class="stack">
+          <div class="panel">
+            <div class="screen-heading" style="margin-bottom:1rem;">
+              <div><p class="screen-kicker">Current workspace</p><h2 style="margin:0;font:400 1.8rem var(--font-display);">{{ selectedStory.display_name }}</h2></div>
+              <div class="screen-actions" style="margin-top:0;">
+                <button class="secondary-button" type="button" @click="startRenameStory">Rename</button>
+                <button class="secondary-button" type="button" @click="deleteSelectedStory">Delete</button>
+              </div>
+            </div>
+            <form v-if="renamingStory" class="panel" style="background:var(--ui-surface-2);box-shadow:none;" @submit.prevent="submitRenameStory">
+              <label class="field-label" for="rename-story-name">Workspace name</label>
+              <input id="rename-story-name" class="field-control" v-model="renameStoryName" maxlength="160" required>
+              <p v-if="renameError" class="field-error">{{ renameError }}</p>
+              <div class="screen-actions"><button class="primary-button" type="submit" :disabled="renamingInProgress">{{ renamingInProgress ? 'Saving…' : 'Save name' }}</button><button class="secondary-button" type="button" @click="renamingStory=false">Cancel</button></div>
+            </form>
+            <p v-if="storyManageError" role="alert" class="reader-error">{{ storyManageError }}</p>
+          </div>
+
+          <div class="panel">
+            <div class="screen-heading" style="margin-bottom:1rem;">
+              <div><p class="screen-kicker">Story specification</p><h2 style="margin:0;">{{ specExists ? 'Story notes' : 'Shape this story' }}</h2></div>
+              <button class="primary-button" type="button" @click="openSpecification">{{ specExists ? 'Edit specification' : 'Add specification' }}</button>
+            </div>
+            <div v-if="specLoading" class="muted-copy">Loading story notes…</div>
+            <div v-else-if="specError" class="reader-error">{{ specError }} <button class="text-button" type="button" @click="fetchSpecification">Retry</button></div>
+            <dl v-else class="spec-summary-new">
+              <div v-for="item in summaryItems" :key="item.key" class="spec-card" :class="{ 'empty-value': !summaryValue(item.key) }">
+                <dt>{{ item.label }}</dt><dd>{{ summaryValue(item.key) || 'Not set' }}</dd>
+              </div>
+            </dl>
+            <p v-if="saveMessage" class="save-success" role="status">{{ saveMessage }}</p>
+          </div>
+        </section>
+
+        <section v-else class="panel">
+          <h2>Create a story workspace</h2>
+          <p class="muted-copy">A workspace keeps chapters, generation state, style references, and story notes together.</p>
+        </section>
+
+        <section class="panel" style="margin-top:1rem;">
+          <div class="screen-heading" style="margin-bottom:1rem;">
+            <div><p class="screen-kicker">Story library</p><h2 style="margin:0;">Your stories</h2></div>
+            <button class="primary-button" type="button" @click="showCreateForm = !showCreateForm">{{ showCreateForm ? 'Close' : 'New story' }}</button>
+          </div>
+          <form v-if="showCreateForm" class="panel" style="background:var(--ui-surface-2);box-shadow:none;" @submit.prevent="createStory">
+            <label class="field-label" for="new-story-name">Workspace name</label>
+            <input id="new-story-name" class="field-control" v-model="newStoryName" maxlength="160" required autocomplete="off">
+            <p v-if="createError" class="field-error">{{ createError }}</p>
+            <div class="screen-actions"><button class="primary-button" type="submit" :disabled="creatingStory">{{ creatingStory ? 'Creating…' : 'Create story' }}</button><button class="secondary-button" type="button" @click="cancelCreate">Cancel</button></div>
+          </form>
+          <ul v-if="stories.length" class="job-list">
+            <li v-for="story in stories" :key="story.id" class="job-row">
+              <div><strong>{{ story.display_name }}</strong><small>{{ story.id === selectedStory?.id ? 'Current workspace' : 'Story workspace' }}</small></div>
+              <button class="secondary-button" type="button" @click="selectedStoryId = String(story.id); selectStory(); openView('reader')">Open</button>
+            </li>
+          </ul>
+        </section>
+      </section>
+    </main>
+
+    <!-- Chapter shelf / drawer. It is not part of the reading surface. -->
+    <div v-if="showChapterDrawer" class="chapter-drawer-backdrop" @click.self="showChapterDrawer = false"></div>
+    <aside v-if="showChapterDrawer" class="chapter-drawer" aria-label="Chapter shelf">
+      <div class="drawer-header">
+        <div><p class="screen-kicker" style="margin-bottom:.2rem;">{{ selectedStory ? selectedStory.display_name : 'Manuscript' }}</p><h2>Chapters</h2></div>
+        <button class="drawer-close" type="button" @click="showChapterDrawer = false" aria-label="Close chapter shelf">×</button>
+      </div>
+
+      <div class="drawer-story-tools">
+        <button class="small-button" type="button" @click="openView('story'); showChapterDrawer=false">Story setup</button>
+        <button class="small-button" type="button" @click="openView('generation'); showChapterDrawer=false" :disabled="!selectedStory">Generate</button>
+      </div>
+
+      <div class="drawer-search">
+        <label class="sr-only" for="chapter-search">Find a chapter</label>
+        <input id="chapter-search" type="search" v-model="searchQuery" placeholder="Search title or number" autocomplete="off" :disabled="!chapters.length">
+      </div>
+
+      <div class="drawer-chapters">
+        <div v-if="loadingChapters" class="rail-message">Loading chapters…</div>
+        <div v-else-if="chaptersError" class="rail-message rail-error">{{ chaptersError }} <button class="small-button rail-retry" type="button" @click="fetchChapters">Retry</button></div>
+        <div v-else-if="!chapters.length" class="rail-message">No chapters in this story yet.</div>
+        <ul v-else-if="filteredChapters.length" class="chapter-list" aria-label="Chapters">
+          <li v-for="chapter in filteredChapters" :key="chapter.id">
+            <button class="chapter-item" type="button" @click="loadChapter(chapter.id)" :aria-current="currentChapter && currentChapter.id === chapter.id ? 'page' : null">
+              <span class="chapter-number">{{ String(chapter.number).padStart(2, '0') }}</span>
+              <span class="chapter-item-title">{{ chapter.title || 'Untitled chapter' }}</span>
+            </button>
+          </li>
+        </ul>
+        <div v-else class="rail-message">No chapters match “{{ searchQuery }}”. <button class="text-button" type="button" @click="searchQuery=''">Clear</button></div>
+      </div>
+    </aside>
+
+    <dialog ref="specDialog" class="spec-dialog" aria-labelledby="spec-dialog-title" @close="restoreDialogFocus">
+      <div class="dialog-heading">
+        <div><h2 id="spec-dialog-title">{{ specExists ? 'Story specification' : 'Shape this story' }}</h2><p>These notes belong to {{ selectedStory ? selectedStory.display_name : 'this story' }}. You can leave any field open.</p></div>
+        <button class="close-button" type="button" aria-label="Close specification form" @click="closeSpecification">×</button>
+      </div>
+      <form class="spec-form" @submit.prevent="saveSpecification" novalidate>
+        <template v-for="section in specSections" :key="section.title">
+          <h3 class="form-section">{{ section.title }}</h3>
+          <div v-for="field in section.fields" :key="field.key" class="form-field" :class="[{ wide: field.wide }, { 'has-error': fieldErrors[field.key] }]">
+            <label class="field-label" :for="'spec-' + field.key">{{ field.label }}</label>
+            <textarea v-if="field.multiline" :id="'spec-' + field.key" class="field-control" v-model="specForm[field.key]" :rows="field.rows || 3" :aria-invalid="fieldErrors[field.key] ? 'true' : 'false'" :aria-describedby="fieldErrors[field.key] ? 'error-' + field.key : null"></textarea>
+            <input v-else :id="'spec-' + field.key" class="field-control" :type="field.numeric ? 'number' : 'text'" :min="field.numeric ? 1 : null" :value="specForm[field.key]" @input="specForm[field.key] = field.numeric && $event.target.value !== '' ? Number($event.target.value) : $event.target.value" :aria-invalid="fieldErrors[field.key] ? 'true' : 'false'" :aria-describedby="fieldErrors[field.key] ? 'error-' + field.key : null">
+            <p v-if="fieldErrors[field.key]" class="field-error" :id="'error-' + field.key">{{ fieldErrors[field.key] }}</p>
+          </div>
+        </template>
+        <p v-if="formError" class="form-error-summary" role="alert">{{ formError }}</p>
+        <div class="dialog-actions">
+          <button class="secondary-button" type="button" @click="closeSpecification">Cancel</button>
+          <button class="primary-button" type="submit" :disabled="savingSpec" :aria-busy="savingSpec">{{ savingSpec ? 'Saving…' : 'Save specification' }}</button>
+        </div>
+      </form>
+    </dialog>
+    <div class="sr-only" aria-live="polite" aria-atomic="true">{{ announcement }}</div>
+  </div>
+  </div>
+  <script>
+    const { createApp } = Vue;
+    const MAX_REFERENCE_UPLOAD_BYTES = 25 * 1024 * 1024;
+    const SPEC_FIELDS = [
+      { key: 'title', label: 'Novel title' },
+      { key: 'premise', label: 'Premise', multiline: true, wide: true },
+      { key: 'genre', label: 'Genre' }, { key: 'subgenre', label: 'Subgenre' },
+      { key: 'tone', label: 'Tone' }, { key: 'atmosphere', label: 'Atmosphere' },
+      { key: 'themes', label: 'Themes (one per line)', multiline: true, rows: 2 },
+      { key: 'pov', label: 'Point of view' }, { key: 'tense', label: 'Tense' },
+      { key: 'prose_preferences', label: 'Prose', multiline: true, rows: 2 },
+      { key: 'dialogue_preferences', label: 'Dialogue', multiline: true, rows: 2 },
+      { key: 'description_preferences', label: 'Description', multiline: true, rows: 2 },
+      { key: 'pacing', label: 'Pacing' }, { key: 'target_chapter_words', label: 'Target chapter words', numeric: true },
+      { key: 'maturity', label: 'Maturity' },
+      { key: 'content_preferences', label: 'Content preferences (notes)', multiline: true, wide: true },
+      { key: 'world_requirements', label: 'World requirements', multiline: true, wide: true },
+      { key: 'character_requirements', label: 'Character requirements', multiline: true, wide: true },
+      { key: 'progression_requirements', label: 'Progression requirements', multiline: true, wide: true },
+      { key: 'plot_requirements', label: 'Plot requirements', multiline: true, wide: true },
+      { key: 'structure_requirements', label: 'Structure requirements', multiline: true, wide: true },
+      { key: 'avoidances', label: 'Avoidances (one per line)', multiline: true, wide: true },
+      { key: 'reference_profile_ids', label: 'Reference profile IDs (one per line)', multiline: true, wide: true, rows: 2 },
+      { key: 'custom_instructions', label: 'Custom instructions', multiline: true, wide: true, rows: 4 }
+    ];
+    const SECTIONS = [
+      { title: 'The story', keys: ['title', 'premise', 'genre', 'subgenre', 'tone', 'atmosphere', 'themes'] },
+      { title: 'Voice and rhythm', keys: ['pov', 'tense', 'prose_preferences', 'dialogue_preferences', 'description_preferences', 'pacing', 'target_chapter_words'] },
+      { title: 'Boundaries and content', keys: ['maturity', 'content_preferences', 'avoidances'] },
+      { title: 'World, characters and shape', keys: ['world_requirements', 'character_requirements', 'progression_requirements', 'plot_requirements', 'structure_requirements', 'reference_profile_ids', 'custom_instructions'] }
+    ];
+    const ARRAY_FIELDS = ['themes', 'avoidances', 'reference_profile_ids'];
+    const EMPTY_FORM = () => Object.fromEntries(SPEC_FIELDS.map(field => [field.key, field.numeric ? null : (ARRAY_FIELDS.includes(field.key) ? '' : '')]));
+
+    createApp({
+      data() {
+        return {
+          stories: [], selectedStoryId: '', chapters: [], currentChapter: null,
+          currentView: 'reader', showChapterDrawer: false,
+          selectedChapterId: null, chapterCache: new Map(), searchQuery: '',
+          initialLoading: true, loadingChapters: false, chaptersError: '', loading: false,
+          generationSteering: '', generationJob: null, generationDraft: null,
+          generationDraftText: '', generationStarting: false, generationSaving: false,
+          generationError: '', generationTimer: null,
+          generationChapterCount: 1, generationUseStyleReference: false, generationReferenceBookId: '', discardPreviousAttempt: false,
+          recentJobs: [], recentJobsLoading: false,
+          referenceBooks: [], referenceBooksLoading: false, referenceBooksError: '',
+          referenceUploadFile: null, referenceUploadTitle: '', referenceUploadScope: 'global',
+          referenceUploading: false, referenceUploadError: '', referenceDeletingId: null,
+      chapterError: '', apiError: '', specLoading: false, specError: '',
+          spec: null, specExists: false, specForm: EMPTY_FORM(), fieldErrors: {},
+          formError: '', savingSpec: false, saveMessage: '', announcement: '',
+          showCreateForm: false, newStoryName: '', creatingStory: false, createError: '',
+          renamingStory: false, renameStoryName: '', renameError: '', renamingInProgress: false,
+          storyManageError: '',
+          mobileNavCollapsed: window.matchMedia('(max-width: 720px)').matches,
+          mobileContextCollapsed: window.matchMedia('(max-width: 720px)').matches,
+          desktopNavCollapsed: false, desktopContextCollapsed: false,
+          isMobileLayout: window.matchMedia('(max-width: 720px)').matches,
+          fontSize: 18, darkMode: false, dialogReturnFocus: null,
+          clockTick: Date.now(), clockTimer: null, showLiveDraft: true,
+          editingChapter: false, editChapterTitle: '', editChapterText: '',
+          editChapterError: '', savingChapterEdit: false,
+          storyCostUsd: null, storyCostLoading: false
+        };
+      },
+      computed: {
+        selectedStory() { return this.stories.find(story => String(story.id) === String(this.selectedStoryId)) || null; },
+        filteredChapters() {
+          const query = this.searchQuery.trim().toLocaleLowerCase();
+          if (!query) return this.chapters;
+          return this.chapters.filter(chapter => String(chapter.title || '').toLocaleLowerCase().includes(query) || String(chapter.number).includes(query));
+        },
+        currentIndex() { return this.chapters.findIndex(chapter => this.currentChapter && chapter.id === this.currentChapter.id); },
+        hasPreviousChapter() { return this.currentIndex > 0; },
+        hasNextChapter() { return this.currentIndex >= 0 && this.currentIndex < this.chapters.length - 1; },
+        generationActive() { return !!this.generationJob && ['queued', 'running'].includes(this.generationJob.status); },
+        canResumeGeneration() {
+          return !!this.generationJob && !this.generationActive &&
+            ['warning_review', 'failed', 'cancelled'].includes(this.generationJob.status);
+        },
+        generationStatusText() {
+          if (!this.generationJob) return '';
+          const status = this.generationJob.status.replace('_', ' ');
+          const stage = this.generationJob.stage ? ` · ${this.generationJob.stage}` : '';
+          const callLimit = this.generationJob.stage_progress?.durable_budget?.max_calls || 24;
+          const retries = this.generationJob.recovery_attempt_count || 0;
+          const cost = Number(this.generationJob.total_cost_usd || 0);
+          const chainRemaining = this.generationJob.chain_remaining || 0;
+          const chainText = chainRemaining > 0 ? ` · ${chainRemaining} more chapter${chainRemaining === 1 ? '' : 's'} queued after this one` : '';
+          return `Generation ${status}${stage} · ${this.generationJob.provider_call_count}/${callLimit} provider calls · ${retries} retries · $${cost.toFixed(4)}${chainText}`;
+        },
+        availableReferenceBooksCount() { return this.referenceBooks.length; },
+        pastJobs() { return this.recentJobs.filter(job => job.id !== this.generationJob?.id); },
+        generationElapsedText() {
+          if (!this.generationActive || !this.generationJob?.started_at) return '';
+          void this.clockTick;
+          const elapsedMs = Date.now() - new Date(this.generationJob.started_at).getTime();
+          if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return '';
+          const minutes = Math.floor(elapsedMs / 60000);
+          const seconds = Math.floor((elapsedMs % 60000) / 1000);
+          return `Elapsed: ${minutes}m ${String(seconds).padStart(2, '0')}s`;
+        },
+        generationArtifacts() { return this.generationJob?.stage_progress || {}; },
+        sectionProgress() {
+          const written = this.generationArtifacts.sections;
+          const total = this.generationArtifacts.contract?.sections;
+          if (!Array.isArray(written) || !Array.isArray(total) || !total.length) return { written: 0, total: 0, words: 0 };
+          const words = written.reduce((sum, section) => sum + String(section?.text || '').split(/\s+/).filter(Boolean).length, 0);
+          return { written: written.length, total: total.length, words };
+        },
+        draftWordCount() { return String(this.generationDraftText || '').split(/\s+/).filter(Boolean).length; },
+        draftTargetWords() { return this.generationDraft?.contract?.target_word_count || null; },
+        liveDraftSections() {
+          const sections = this.generationArtifacts.sections;
+          if (!this.generationActive || !Array.isArray(sections)) return [];
+          return sections.filter(section => section && typeof section.text === 'string');
+        },
+        summaryItems() { return [{ key: 'title', label: 'Novel title' }, { key: 'genre', label: 'Genre' }, { key: 'tone', label: 'Tone' }, { key: 'pov', label: 'Point of view' }, { key: 'premise', label: 'Premise' }, { key: 'themes', label: 'Themes' }]; },
+        specSections() { return SECTIONS.map(section => ({ title: section.title, fields: section.keys.map(key => SPEC_FIELDS.find(field => field.key === key)) })); }
+      },
+      methods: {
+        openView(view) {
+          if (!['reader', 'generation', 'references', 'story'].includes(view)) return;
+          this.currentView = view;
+          this.showChapterDrawer = false;
+          if (view === 'reader' && this.currentChapter) window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+        async request(path, options = {}) {
+          const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+          const response = await fetch(path, { ...options, headers: { ...(options.body && !isFormData ? { 'Content-Type': 'application/json' } : {}), ...options.headers } });
+          let body = null;
+          try { body = await response.json(); } catch (_) { /* Empty response bodies are valid for some failures. */ }
+          if (!response.ok) {
+            const error = new Error(response.status === 404 ? 'This item is no longer available.' : 'The request could not be completed.');
+            error.status = response.status;
+            error.detail = body && body.detail;
+            throw error;
+          }
+          return body;
+        },
+        async fetchStories() {
+          this.apiError = '';
+          try {
+            this.stories = await this.request('/stories');
+            if (this.selectedStoryId && !this.stories.some(story => String(story.id) === String(this.selectedStoryId))) this.selectedStoryId = '';
+            if (!this.selectedStoryId && this.stories.length) this.selectedStoryId = String(this.stories[0].id);
+            if (this.selectedStoryId) await this.loadSelectedStory();
+            else {
+              this.currentChapter = null; this.spec = null; this.specExists = false;
+              await this.fetchChapters();
+            }
+          } catch (error) {
+            this.apiError = 'Stories could not be reached. Check your connection, then retry.';
+            this.announcement = this.apiError;
+          } finally { this.initialLoading = false; }
+        },
+        async retryWorkspace() { this.initialLoading = true; await this.fetchStories(); },
+        async selectStory() {
+          this.stopGenerationPolling(); this.generationJob = null; this.generationDraft = null; this.generationError = '';
+          this.generationSteering = ''; this.generationChapterCount = 1; this.generationUseStyleReference = false; this.generationReferenceBookId = '';
+          this.currentChapter = null; this.selectedChapterId = null; this.chapterCache.clear(); this.searchQuery = ''; this.saveMessage = '';
+          if (this.selectedStoryId) await this.loadSelectedStory();
+          else { this.spec = null; this.specExists = false; this.referenceBooks = []; this.storyCostUsd = null; await this.fetchChapters(); }
+        },
+        async loadSelectedStory() {
+          this.apiError = '';
+          await Promise.all([this.fetchSpecification(), this.fetchChapters(), this.fetchReferenceBooks(), this.fetchStoryCost()]);
+          await this.restoreGenerationState();
+          await this.fetchRecentJobs();
+        },
+        async fetchRecentJobs() {
+          if (!this.selectedStoryId) { this.recentJobs = []; return; }
+          const storyId = String(this.selectedStoryId);
+          this.recentJobsLoading = true;
+          try {
+            const jobs = await this.request(`/stories/${encodeURIComponent(storyId)}/generation/jobs?limit=10`);
+            if (storyId === String(this.selectedStoryId)) this.recentJobs = jobs;
+          } catch (_) { /* the history list is supplementary; keep whatever was last shown */ }
+          finally { this.recentJobsLoading = false; }
+        },
+        async reviewJob(job) {
+          if (!job || this.generationActive) return;
+          this.generationJob = job;
+          this.generationDraft = null; this.generationDraftText = ''; this.generationError = '';
+          if (job.status === 'warning_review') await this.loadGenerationDraft(String(this.selectedStoryId), job.id);
+        },
+        async fetchSpecification() {
+          if (!this.selectedStoryId) return;
+          this.specLoading = true; this.specError = '';
+          try {
+            this.spec = await this.request(`/stories/${encodeURIComponent(this.selectedStoryId)}/specification`);
+            this.specExists = true; this.specForm = this.formFromData(this.spec.data || {});
+          } catch (error) {
+            if (error.status === 404) {
+              this.spec = null; this.specExists = false; this.specForm = EMPTY_FORM();
+            } else {
+              this.specError = 'Story notes could not be loaded.';
+              this.apiError = 'The workspace could not be reached. Check your connection and retry.';
+            }
+          } finally { this.specLoading = false; }
+        },
+        async fetchChapters() {
+          this.loadingChapters = true; this.chaptersError = '';
+          try {
+            const path = this.selectedStoryId ? `/stories/${encodeURIComponent(this.selectedStoryId)}/chapters` : '/novel/chapters';
+            const fetched = await this.request(path);
+            this.chapters = Array.isArray(fetched) ? fetched : [];
+            if (this.currentChapter && !this.chapters.some(chapter => chapter.id === this.currentChapter.id)) this.currentChapter = null;
+          } catch (_) {
+            this.chaptersError = 'Chapters could not be loaded. Retry to check again.';
+            this.apiError = 'The chapter list could not be reached. Check your connection and retry.';
+          } finally { this.loadingChapters = false; }
+        },
+        async loadChapter(id) {
+          if (id === null || id === undefined || id === '') return;
+          this.selectedChapterId = id; this.chapterError = ''; this.loading = true; this.showChapterDrawer = false; this.currentView = 'reader';
+          if (this.chapterCache.has(id)) {
+            this.currentChapter = this.chapterCache.get(id); this.loading = false; return;
+          }
+          const listed = this.chapters.find(chapter => chapter.id === id);
+          if (listed && typeof listed.text === 'string') {
+            this.currentChapter = listed; this.chapterCache.set(id, listed); this.loading = false; return;
+          }
+          try {
+            const chapter = await this.request(`/novel/chapters/${encodeURIComponent(id)}`);
+            if (!chapter || typeof chapter !== 'object' || !('id' in chapter)) throw new Error('missing');
+            this.currentChapter = chapter; this.chapterCache.set(id, chapter);
+          } catch (error) {
+            this.chapterError = error.status === 404 ? 'This chapter may have been removed. Return to the list and choose another.' : 'The chapter could not be reached. Check your connection and retry.';
+          } finally { this.loading = false; }
+        },
+        loadPreviousChapter() { if (this.hasPreviousChapter) this.loadChapter(this.chapters[this.currentIndex - 1].id); },
+        loadNextChapter() { if (this.hasNextChapter) this.loadChapter(this.chapters[this.currentIndex + 1].id); },
+        increaseFontSize() { if (this.fontSize < 24) this.fontSize += 2; },
+        decreaseFontSize() { if (this.fontSize > 14) this.fontSize -= 2; },
+        handleKeyPress(event) {
+          const target = event.target;
+          const formControl = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+          const unrelatedAction = target.matches('button, a') && !target.matches('.chapter-item, .nav-button');
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || target.isContentEditable || formControl || unrelatedAction || this.$refs.specDialog?.open) return;
+          if (event.key === 'ArrowLeft' && this.hasPreviousChapter) { event.preventDefault(); this.loadPreviousChapter(); }
+          if (event.key === 'ArrowRight' && this.hasNextChapter) { event.preventDefault(); this.loadNextChapter(); }
+          if (event.key === 'Escape') this.darkMode = false;
+        },
+        syncMobileRails() {
+          const isMobile = window.matchMedia('(max-width: 720px)').matches;
+          if (isMobile !== this.isMobileLayout) {
+            this.mobileNavCollapsed = isMobile;
+            this.mobileContextCollapsed = isMobile;
+            this.isMobileLayout = isMobile;
+          }
+        },
+        cancelCreate() { this.showCreateForm = false; this.newStoryName = ''; this.createError = ''; },
+        async createStory() {
+          this.createError = '';
+          const displayName = this.newStoryName.trim();
+          if (!displayName) { this.createError = 'Give this workspace a name to continue.'; this.$nextTick(() => document.getElementById('new-story-name')?.focus()); return; }
+          this.creatingStory = true;
+          try {
+            const created = await this.request('/stories', { method: 'POST', body: JSON.stringify({ display_name: displayName }) });
+            this.stories = [...this.stories, created]; this.selectedStoryId = String(created.id);
+            this.cancelCreate(); this.currentChapter = null; this.chapters = []; this.spec = null; this.specExists = false;
+            this.mobileNavCollapsed = true; await this.loadSelectedStory();
+            this.announcement = `Created ${created.display_name}.`;
+          } catch (_) { this.createError = 'The story could not be created. Your name is still here; check your connection and retry.'; }
+          finally { this.creatingStory = false; }
+        },
+        startRenameStory() {
+          if (!this.selectedStory) return;
+          this.storyManageError = ''; this.renameError = '';
+          this.renameStoryName = this.selectedStory.display_name;
+          this.renamingStory = true;
+          this.$nextTick(() => document.getElementById('rename-story-name')?.focus());
+        },
+        async submitRenameStory() {
+          this.renameError = '';
+          const displayName = this.renameStoryName.trim();
+          if (!displayName) { this.renameError = 'Give this workspace a name to continue.'; return; }
+          this.renamingInProgress = true;
+          try {
+            const updated = await this.request(`/stories/${encodeURIComponent(this.selectedStoryId)}`, {
+              method: 'PUT', body: JSON.stringify({ display_name: displayName }),
+            });
+            this.stories = this.stories.map(story => story.id === updated.id ? updated : story);
+            this.renamingStory = false;
+            this.announcement = `Renamed to ${updated.display_name}.`;
+          } catch (_) { this.renameError = 'The new name could not be saved. Check your connection and retry.'; }
+          finally { this.renamingInProgress = false; }
+        },
+        async deleteSelectedStory() {
+          if (!this.selectedStory) return;
+          this.storyManageError = '';
+          const confirmed = window.confirm(`Delete "${this.selectedStory.display_name}"? This cannot be undone.`);
+          if (!confirmed) return;
+          try {
+            await this.request(`/stories/${encodeURIComponent(this.selectedStoryId)}`, { method: 'DELETE' });
+            const deletedName = this.selectedStory.display_name;
+            this.stories = this.stories.filter(story => String(story.id) !== String(this.selectedStoryId));
+            this.selectedStoryId = ''; await this.selectStory();
+            this.announcement = `Deleted ${deletedName}.`;
+          } catch (error) {
+            this.storyManageError = error.status === 409
+              ? 'This story has published chapters and cannot be deleted.'
+              : 'This story could not be deleted. Check your connection and retry.';
+          }
+        },
+        formFromData(data) {
+          const form = EMPTY_FORM();
+          SPEC_FIELDS.forEach(field => {
+            const value = data[field.key];
+            if (value === undefined || value === null) return;
+            if (ARRAY_FIELDS.includes(field.key)) form[field.key] = Array.isArray(value) ? value.join('\n') : String(value);
+            else if (field.key === 'content_preferences') form[field.key] = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+            else form[field.key] = value;
+          });
+          return form;
+        },
+        summaryValue(key) {
+          const value = this.spec?.data?.[key];
+          if (Array.isArray(value)) return value.join(', ');
+          if (value && typeof value === 'object') return JSON.stringify(value);
+          return value === undefined || value === null ? '' : String(value);
+        },
+        openSpecification() {
+          if (!this.selectedStory || !this.$refs.specDialog) return;
+          this.dialogReturnFocus = document.activeElement; this.fieldErrors = {}; this.formError = ''; this.saveMessage = '';
+          this.specForm = this.formFromData(this.spec?.data || {});
+          this.$refs.specDialog.showModal();
+          this.$nextTick(() => document.getElementById('spec-title')?.focus());
+        },
+        closeSpecification() { if (this.$refs.specDialog?.open) this.$refs.specDialog.close(); },
+        restoreDialogFocus() { this.dialogReturnFocus?.focus?.(); this.dialogReturnFocus = null; },
+        makeSpecData() {
+          const data = this.spec?.data && typeof this.spec.data === 'object' ? JSON.parse(JSON.stringify(this.spec.data)) : {};
+          SPEC_FIELDS.forEach(field => {
+            let value = this.specForm[field.key];
+            if (ARRAY_FIELDS.includes(field.key)) value = String(value || '').split('\n').map(item => item.trim()).filter(Boolean);
+            if (field.key === 'content_preferences') {
+              if (!String(value || '').trim()) value = undefined;
+              else {
+                try { value = JSON.parse(value); }
+                catch (_) { value = { notes: String(value) }; }
+              }
+            }
+            if (typeof value === 'string') value = value.trim();
+            if (value === '' || value === null || value === undefined || (Array.isArray(value) && !value.length)) delete data[field.key];
+            else data[field.key] = value;
+          });
+          return data;
+        },
+        mapValidationErrors(detail) {
+          const errors = {}; let general = '';
+          if (!Array.isArray(detail)) return { errors, general: typeof detail === 'string' ? detail : '' };
+          detail.forEach(item => {
+            const loc = Array.isArray(item.loc) ? item.loc : [];
+            const key = loc.includes('data') ? loc[loc.indexOf('data') + 1] : loc[loc.length - 1];
+            const field = SPEC_FIELDS.find(candidate => candidate.key === key);
+            const message = item.msg || 'Check this value.';
+            if (field) errors[field.key] = message;
+            else general = general ? `${general} ${message}` : message;
+          });
+          return { errors, general };
+        },
+        async saveSpecification() {
+          this.fieldErrors = {}; this.formError = ''; this.saveMessage = '';
+          if (!this.selectedStoryId) { this.formError = 'Choose a story before saving notes.'; return; }
+          const data = this.makeSpecData();
+          const payload = { schema_version: this.spec?.schema_version || 1, data };
+          if (this.spec?.source !== undefined) payload.source = this.spec.source;
+          if (this.spec?.provenance !== undefined) payload.provenance = this.spec.provenance;
+          this.savingSpec = true;
+          try {
+            this.spec = await this.request(`/stories/${encodeURIComponent(this.selectedStoryId)}/specification`, { method: 'PUT', body: JSON.stringify(payload) });
+            this.specExists = true; this.specForm = this.formFromData(this.spec.data || {});
+            this.closeSpecification(); this.saveMessage = 'Specification saved.'; this.announcement = 'Story specification saved.';
+          } catch (error) {
+            if (error.status === 422) {
+              const mapped = this.mapValidationErrors(error.detail); this.fieldErrors = mapped.errors;
+              this.formError = Object.keys(mapped.errors).length ? 'Some notes need attention. The entered values are still here.' : (mapped.general || 'Some notes need attention. The entered values are still here.');
+              const firstInvalid = SPEC_FIELDS.find(field => this.fieldErrors[field.key]);
+              if (firstInvalid) this.$nextTick(() => document.getElementById(`spec-${firstInvalid.key}`)?.focus());
+            } else this.formError = 'Your notes could not be saved. They are still here; check your connection and try again.';
+          } finally { this.savingSpec = false; }
+        },
+        stopGenerationPolling() {
+          if (this.generationTimer) window.clearTimeout(this.generationTimer);
+          this.generationTimer = null;
+          this.stopClock();
+        },
+        startClock() {
+          if (this.clockTimer) return;
+          this.clockTimer = window.setInterval(() => { this.clockTick = Date.now(); }, 1000);
+        },
+        stopClock() {
+          if (this.clockTimer) window.clearInterval(this.clockTimer);
+          this.clockTimer = null;
+        },
+        pollDelayForStage(stage) {
+          // Plan/contract calls return quickly; sectioned writing and validation
+          // calls run much longer, so poll less often to cut needless chatter.
+          return ['writing', 'validation', 'revision'].includes(stage) ? 8000 : 3000;
+        },
+        async restoreGenerationState() {
+          this.stopGenerationPolling();
+          if (!this.selectedStoryId) return;
+          const storyId = String(this.selectedStoryId);
+          try {
+            const base = `/stories/${encodeURIComponent(storyId)}/generation`;
+            const jobs = await this.request(`${base}/jobs?limit=100`);
+            if (storyId !== String(this.selectedStoryId)) return;
+            this.generationJob = jobs.find(job => ['queued', 'running'].includes(job.status)) || jobs[0] || null;
+            if (this.generationJob?.status === 'warning_review') await this.loadGenerationDraft();
+            if (this.generationActive) this.scheduleGenerationPoll();
+          } catch (_) { this.generationError = 'Generation status could not be restored. Retry by changing stories and returning.'; }
+        },
+        scheduleGenerationPoll() {
+          const delay = this.pollDelayForStage(this.generationJob?.stage);
+          this.stopGenerationPolling();
+          this.startClock();
+          const storyId = String(this.selectedStoryId);
+          const jobId = this.generationJob?.id;
+          this.generationTimer = window.setTimeout(async () => {
+            if (!storyId || !jobId || storyId !== String(this.selectedStoryId)) return;
+            try {
+              const updated = await this.request(`/stories/${encodeURIComponent(storyId)}/generation/jobs/${jobId}`);
+              if (storyId !== String(this.selectedStoryId) || jobId !== this.generationJob?.id) return;
+              this.generationJob = updated;
+              if (this.generationJob.status === 'warning_review') await this.loadGenerationDraft(storyId, jobId);
+              if (storyId !== String(this.selectedStoryId) || jobId !== this.generationJob?.id) return;
+              if (this.generationJob.status === 'published') {
+                const chapterId = this.generationJob.published_chapter_id || this.generationJob.stage_progress?.published_chapter_id;
+                await this.fetchChapters();
+                if (storyId !== String(this.selectedStoryId) || jobId !== this.generationJob?.id) return;
+                if (chapterId) await this.loadChapter(chapterId);
+                await this.fetchRecentJobs();
+                await this.fetchStoryCost();
+              } else if (this.generationActive) this.scheduleGenerationPoll();
+              else await this.fetchRecentJobs();
+            } catch (_) {
+              if (storyId !== String(this.selectedStoryId) || jobId !== this.generationJob?.id) return;
+              this.generationError = 'Connection interrupted. Generation status will be checked again shortly.';
+              this.scheduleGenerationPoll();
+            }
+          }, delay);
+        },
+        async startGeneration() {
+          if (!this.selectedStoryId || !this.specExists || this.generationActive) return;
+          this.generationStarting = true; this.generationError = '';
+          const chapterCount = Math.min(100, Math.max(1, Number(this.generationChapterCount) || 1));
+          const discard = this.discardPreviousAttempt;
+          try {
+            this.generationJob = await this.request(`/stories/${encodeURIComponent(this.selectedStoryId)}/generation/jobs`, {
+              method: 'POST', body: JSON.stringify({
+                steering: this.generationSteering.trim() || null,
+                chapter_count: chapterCount,
+                use_style_reference: this.generationUseStyleReference,
+                reference_book_id: this.generationUseStyleReference && this.generationReferenceBookId
+                  ? Number(this.generationReferenceBookId) : null,
+                discard_previous_attempt: discard,
+              })
+            });
+            this.generationSteering = ''; this.discardPreviousAttempt = false;
+            this.announcement = chapterCount > 1 ? `Generation started for up to ${chapterCount} chapters.` : 'Chapter generation started.';
+            this.scheduleGenerationPoll();
+            await this.fetchRecentJobs();
+          } catch (_) { this.generationError = 'Generation could not be started. If another job is active, refresh this story to resume it.'; }
+          finally { this.generationStarting = false; }
+        },
+        async regenerateChapter() {
+          const findings = this.generationArtifacts?.validation?.findings || [];
+          const notes = findings
+            .filter(finding => finding.blocking || finding.severity !== 'info')
+            .slice(0, 6)
+            .map(finding => finding.message)
+            .filter(Boolean)
+            .join(' ');
+          const existing = this.generationSteering.trim();
+          if (notes) {
+            const avoidNote = `Avoid repeating these issues from the last attempt: ${notes}`;
+            this.generationSteering = (existing ? `${existing} ${avoidNote}` : avoidNote).slice(0, 2000);
+          }
+          this.discardPreviousAttempt = true;
+          await this.startGeneration();
+        },
+        async fetchReferenceBooks() {
+          if (!this.selectedStoryId) { this.referenceBooks = []; return; }
+          this.referenceBooksLoading = true; this.referenceBooksError = '';
+          try {
+            this.referenceBooks = await this.request(`/reference-books?story_id=${encodeURIComponent(this.selectedStoryId)}`);
+          } catch (_) {
+            this.referenceBooksError = 'The style reference library could not be loaded.';
+          } finally { this.referenceBooksLoading = false; }
+        },
+        onReferenceFileChange(event) {
+          const file = event.target.files?.[0] || null;
+          this.referenceUploadError = '';
+          if (file && file.size > MAX_REFERENCE_UPLOAD_BYTES) {
+            this.referenceUploadError = `That file is too large (${(file.size / (1024 * 1024)).toFixed(1)}MB). The limit is 25MB.`;
+            event.target.value = ''; this.referenceUploadFile = null; return;
+          }
+          this.referenceUploadFile = file;
+        },
+        async uploadReferenceBook() {
+          if (!this.referenceUploadFile) { this.referenceUploadError = 'Choose an epub file to upload.'; return; }
+          if (this.referenceUploadFile.size > MAX_REFERENCE_UPLOAD_BYTES) { this.referenceUploadError = 'That file is too large. The limit is 25MB.'; return; }
+          this.referenceUploading = true; this.referenceUploadError = '';
+          const params = new URLSearchParams();
+          if (this.referenceUploadScope === 'story' && this.selectedStoryId) params.set('story_id', this.selectedStoryId);
+          if (this.referenceUploadTitle.trim()) params.set('title', this.referenceUploadTitle.trim());
+          const formData = new FormData();
+          formData.append('file', this.referenceUploadFile);
+          try {
+            await this.request(`/reference-books?${params.toString()}`, { method: 'POST', body: formData });
+            this.referenceUploadFile = null; this.referenceUploadTitle = '';
+            const fileInput = document.getElementById('reference-upload-file');
+            if (fileInput) fileInput.value = '';
+            this.announcement = 'Style reference book uploaded.';
+            await this.fetchReferenceBooks();
+          } catch (error) {
+            this.referenceUploadError = error.detail || 'That file could not be ingested as an epub.';
+          } finally { this.referenceUploading = false; }
+        },
+        async deleteReferenceBook(book) {
+          const confirmed = window.confirm(`Remove "${book.title}" from the style reference library? This cannot be undone.`);
+          if (!confirmed) return;
+          this.referenceDeletingId = book.id;
+          try {
+            await this.request(`/reference-books/${encodeURIComponent(book.id)}`, { method: 'DELETE' });
+            this.referenceBooks = this.referenceBooks.filter(row => row.id !== book.id);
+            this.announcement = 'Style reference book removed.';
+          } catch (_) { this.referenceBooksError = 'That book could not be removed. Retry in a moment.'; }
+          finally { this.referenceDeletingId = null; }
+        },
+        async cancelGeneration() {
+          if (!this.generationJob?.id) return;
+          try {
+            this.generationJob = await this.request(`/stories/${encodeURIComponent(this.selectedStoryId)}/generation/jobs/${this.generationJob.id}/cancel`, { method: 'POST' });
+            this.stopGenerationPolling(); this.announcement = 'Cancellation requested.';
+            await this.fetchRecentJobs();
+          } catch (_) { this.generationError = 'Cancellation could not be confirmed. Refresh status to check.'; }
+        },
+        async loadGenerationDraft(expectedStoryId = String(this.selectedStoryId), expectedJobId = this.generationJob?.id) {
+          const base = `/stories/${encodeURIComponent(expectedStoryId)}/generation/drafts`;
+          const drafts = await this.request(base);
+          if (expectedStoryId !== String(this.selectedStoryId) || expectedJobId !== this.generationJob?.id) return;
+          this.generationDraft = drafts.find(draft => draft.generation_job_id === expectedJobId) || null;
+          if (this.generationDraft) this.generationDraftText = this.generationDraft.current_text;
+        },
+        async saveGenerationDraft(revalidate = false) {
+          if (!this.generationDraft) return;
+          this.generationSaving = true; this.generationError = '';
+          const base = `/stories/${encodeURIComponent(this.selectedStoryId)}/generation/drafts/${this.generationDraft.id}`;
+          try {
+            this.generationDraft = await this.request(base, { method: 'PUT', body: JSON.stringify({ expected_revision: this.generationDraft.content_revision, text: this.generationDraftText }) });
+            if (revalidate) {
+              const result = await this.request(`${base}/revalidate`, { method: 'POST', body: JSON.stringify({ expected_revision: this.generationDraft.content_revision }) });
+              this.generationJob = result.job; this.scheduleGenerationPoll();
+            } else this.announcement = 'Draft saved. Validation will be required before publication.';
+          } catch (error) { this.generationError = error.status === 409 ? 'The draft changed elsewhere. Reload it before saving.' : 'The draft could not be saved. Your text is still here.'; }
+          finally { this.generationSaving = false; }
+        },
+        async revalidateGenerationDraft() { await this.saveGenerationDraft(true); },
+        startEditChapter() {
+          if (!this.currentChapter) return;
+          this.editChapterTitle = this.currentChapter.title || '';
+          this.editChapterText = this.currentChapter.text || '';
+          this.editChapterError = '';
+          this.editingChapter = true;
+        },
+        cancelEditChapter() {
+          this.editingChapter = false;
+          this.editChapterError = '';
+        },
+        async saveChapterEdit() {
+          if (!this.currentChapter || !this.selectedStoryId) return;
+          const title = this.editChapterTitle.trim();
+          const text = this.editChapterText;
+          if (!title) { this.editChapterError = 'Give this chapter a title.'; return; }
+          if (!text.trim()) { this.editChapterError = 'Chapter text cannot be empty.'; return; }
+          this.savingChapterEdit = true; this.editChapterError = '';
+          try {
+            const updated = await this.request(
+              `/stories/${encodeURIComponent(this.selectedStoryId)}/chapters/${encodeURIComponent(this.currentChapter.id)}`,
+              { method: 'PUT', body: JSON.stringify({ title, text }) }
+            );
+            this.currentChapter = updated;
+            this.chapterCache.set(updated.id, updated);
+            this.chapters = this.chapters.map(chapter =>
+              chapter.id === updated.id ? { ...chapter, title: updated.title, text: updated.text } : chapter
+            );
+            this.editingChapter = false;
+            this.announcement = 'Chapter updated.';
+          } catch (error) {
+            this.editChapterError = error.status === 404
+              ? 'This chapter could not be found.'
+              : 'The chapter could not be saved. Your edits are still here.';
+          } finally { this.savingChapterEdit = false; }
+        },
+        async fetchStoryCost() {
+          if (!this.selectedStoryId) { this.storyCostUsd = null; return; }
+          const storyId = String(this.selectedStoryId);
+          this.storyCostLoading = true;
+          try {
+            const result = await this.request(`/stories/${encodeURIComponent(storyId)}/generation/cost`);
+            if (storyId === String(this.selectedStoryId)) this.storyCostUsd = result.total_cost_usd;
+          } catch (_) { /* supplementary; keep whatever was last shown */ }
+          finally { this.storyCostLoading = false; }
+        }
+      },
+      mounted() { this.fetchStories(); window.addEventListener('keydown', this.handleKeyPress); window.addEventListener('resize', this.syncMobileRails); },
+      beforeUnmount() { this.stopGenerationPolling(); window.removeEventListener('keydown', this.handleKeyPress); window.removeEventListener('resize', this.syncMobileRails); }
+    }).mount('#app-root');
+  </script>
+</body>
+</html>

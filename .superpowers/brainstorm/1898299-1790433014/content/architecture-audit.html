@@ -1,0 +1,30 @@
+<h2>Current engine → staged refactor</h2>
+<p class="subtitle">Architecture map from repository evidence. The right side is a target direction, not functionality already implemented.</p>
+
+<div class="split">
+  <div class="mockup">
+    <div class="mockup-header">Current: one-shot continuation</div>
+    <div class="mockup-body">
+      <div class="mock-nav">Vue reader → FastAPI /story/generate</div>
+      <div class="section"><strong>Single prompt + event seed</strong><br>route assembles free text</div>
+      <div class="section"><strong>Large embedded prompt</strong><br>llm/mistra.py mixes story taste, writer instructions, world rules, and JSON schema</div>
+      <div class="section"><strong>One OpenAI-compatible call</strong><br>hard-coded OpenRouter URL + one model value from KEY env</div>
+      <div class="section"><strong>Immediate partial persistence</strong><br>chapter committed, then embeddings/entities in separate commits</div>
+      <div class="section"><strong>Memory</strong><br>last 10 snippets + all world rows + cosine-scored stored chunks</div>
+      <div class="section"><strong>PostgreSQL / SQLModel</strong><br>Chapter, Character, Faction, Location, PowerSystem, Ability, ChapterChunk, Appearance</div>
+    </div>
+  </div>
+  <div class="mockup">
+    <div class="mockup-header">Proposed direction: durable story pipeline</div>
+    <div class="mockup-body">
+      <div class="mock-nav">Story workspace + existing reader, evolved incrementally</div>
+      <div class="section"><strong>NovelSpecification</strong><br>preserve the embedded story prompt's useful preferences as explicit story data</div>
+      <div class="section"><strong>MiniRouter client + model registry</strong><br>configurable writer/brain/analysis roles; usage and cost recorded</div>
+      <div class="section"><strong>ContextBuilder + retrieval</strong><br>bounded, relevant facts; don't send the whole story</div>
+      <div class="section"><strong>Contract → draft → validation → revision</strong><br>acceptance gate before state changes</div>
+      <div class="section"><strong>Canon + handoff + versions</strong><br>planned events separate from accepted facts; auditable generation</div>
+      <div class="section"><strong>Existing PostgreSQL, isolated new local DB</strong><br>schema/migrations and legacy-data plan before widening the model</div>
+    </div>
+  </div>
+</div>
+<p class="label">Current code has no EPUB support, test suite, schema migration setup, request authentication, chapter versioning, or generation-state UI. The current frontend is one standalone Vue 3 HTML reader, not a dashboard.</p>
