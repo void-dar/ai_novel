@@ -568,6 +568,7 @@
         <button type="button" :class="{ active: currentView === 'reader' }" :aria-current="currentView === 'reader' ? 'page' : null" @click="openView('reader')">Read</button>
         <button type="button" :class="{ active: currentView === 'generation' }" :aria-current="currentView === 'generation' ? 'page' : null" @click="openView('generation')">Generate</button>
         <button type="button" :class="{ active: currentView === 'references' }" :aria-current="currentView === 'references' ? 'page' : null" @click="openView('references')">References</button>
+        <button type="button" :class="{ active: currentView === 'compendium' }" :aria-current="currentView === 'compendium' ? 'page' : null" @click="openView('compendium'); loadCompendium()">Compendium</button>
         <button type="button" :class="{ active: currentView === 'story' }" :aria-current="currentView === 'story' ? 'page' : null" @click="openView('story')">Story</button>
       </nav>
 
@@ -595,7 +596,11 @@
             <span class="font-readout">{{ fontSize }}px</span>
             <button type="button" @click="increaseFontSize" :disabled="fontSize >= 24" aria-label="Increase reading text size">A+</button>
             <button type="button" @click="darkMode = !darkMode" :aria-pressed="darkMode">{{ darkMode ? 'Light' : 'Dark' }}</button>
+            <label title="When you open the newest chapter, two more are written. This spends OpenRouter credit."><input type="checkbox" v-model="keepAhead"> Keep writing ahead</label>
+            <span v-if="generationActive" role="status">Writing…</span>
             <button v-if="currentChapter" type="button" @click="startEditChapter">Edit</button>
+            <a v-if="chapters.length && selectedStoryId" :href="'/stories/' + selectedStoryId + '/export?format=epub'" download>EPUB</a>
+            <a v-if="chapters.length && selectedStoryId" :href="'/stories/' + selectedStoryId + '/export?format=md'" download>Markdown</a>
           </div>
         </div>
 
@@ -623,7 +628,34 @@
             <input id="edit-chapter-title" class="field-control" v-model="editChapterTitle" maxlength="500" required>
             <label class="field-label" for="edit-chapter-text" style="margin-top:1rem;">Chapter text</label>
             <textarea id="edit-chapter-text" class="field-control" v-model="editChapterText" rows="24" maxlength="200000" required></textarea>
+            <div class="rewrite-box">
+              <label class="field-label" for="rewrite-preset-editChapterText">Select text above, then rewrite it</label>
+              <div class="screen-actions">
+                <select id="rewrite-preset-editChapterText" class="field-control" v-model="rewritePreset">
+                  <option value="tighten">Tighten</option><option value="deslop">Remove clichés</option><option value="show">Show, don't tell</option>
+                  <option value="dialogue">Sharpen dialogue</option><option value="expand">Expand</option><option value="custom">My own instruction</option>
+                </select>
+                <button class="secondary-button" type="button" @click="rewriteSelection('editChapterText', $event)" :disabled="rewriteBusy">{{ rewriteBusy ? 'Rewriting…' : 'Rewrite selection' }}</button>
+              </div>
+              <input v-if="rewritePreset === 'custom'" class="field-control" v-model="rewriteInstruction" maxlength="1000" placeholder="e.g. make the guard more suspicious" aria-label="Rewrite instruction">
+              <p v-if="rewriteError" class="reader-error" role="alert">{{ rewriteError }}</p>
+              <div v-if="rewrite && rewrite.target === 'editChapterText'">
+                <div class="chapter-text" style="font-size:1rem; margin-top:1rem;">{{ rewrite.result }}</div>
+                <div class="screen-actions">
+                  <button class="secondary-button" type="button" @click="rewrite = null">Discard</button>
+                  <button class="primary-button" type="button" @click="applyRewrite">Replace selection</button>
+                </div>
+              </div>
+            </div>
             <p class="muted-copy">{{ editChapterText.trim().split(/\s+/).filter(Boolean).length }} words. Editing regenerates this chapter's retrieval chunks, so later chapters stay consistent with what a reader actually sees.</p>
+            <button class="secondary-button" type="button" @click="runProseCheck">Check prose (free)</button>
+            <div v-if="proseReport">
+              <p class="muted-copy">{{ proseReport.words }} words · {{ proseReport.average_sentence_words }} words per sentence · {{ proseReport.ly_adverbs_per_1000_words }} -ly adverbs per 1,000 · {{ proseReport.em_dashes }} em dashes</p>
+              <p v-for="group in [['Stock phrases', proseReport.stock_phrases], ['Overused words', proseReport.overused_words], ['Repeated sentence openings', proseReport.repeated_openers]]" :key="group[0]">
+                <strong>{{ group[0] }}:</strong> {{ Object.entries(group[1]).map(([word, count]) => word + ' ×' + count).join(', ') || 'none' }}
+              </p>
+              <template v-if="proseReport.long_sentences.length"><strong>Long sentences</strong><ul><li v-for="(sentence, index) in proseReport.long_sentences" :key="index">{{ sentence }}</li></ul></template>
+            </div>
             <p v-if="editChapterError" role="alert" class="reader-error">{{ editChapterError }}</p>
             <div class="screen-actions">
               <button class="secondary-button" type="button" @click="cancelEditChapter" :disabled="savingChapterEdit">Cancel</button>
@@ -660,7 +692,7 @@
               <p class="reader-meta">A place for the next story</p>
               <h1>Begin with a name.</h1>
               <p>Create a story workspace, then shape its atmosphere, characters, and structure.</p>
-              <button class="primary-button" type="button" @click="openView('story'); showCreateForm = true">Create your first story</button>
+              <button class="primary-button" type="button" @click="openView('story')">Start your first story</button>
             </div>
           </section>
 
@@ -781,6 +813,25 @@
             <section v-if="generationDraft && generationJob.status === 'warning_review'" style="margin-top:1rem;">
               <h3>Draft needs review</h3>
               <textarea id="generation-draft" class="field-control" v-model="generationDraftText" maxlength="100000" rows="18"></textarea>
+              <div class="rewrite-box">
+              <label class="field-label" for="rewrite-preset-generationDraftText">Select text above, then rewrite it</label>
+              <div class="screen-actions">
+                <select id="rewrite-preset-generationDraftText" class="field-control" v-model="rewritePreset">
+                  <option value="tighten">Tighten</option><option value="deslop">Remove clichés</option><option value="show">Show, don't tell</option>
+                  <option value="dialogue">Sharpen dialogue</option><option value="expand">Expand</option><option value="custom">My own instruction</option>
+                </select>
+                <button class="secondary-button" type="button" @click="rewriteSelection('generationDraftText', $event)" :disabled="rewriteBusy">{{ rewriteBusy ? 'Rewriting…' : 'Rewrite selection' }}</button>
+              </div>
+              <input v-if="rewritePreset === 'custom'" class="field-control" v-model="rewriteInstruction" maxlength="1000" placeholder="e.g. make the guard more suspicious" aria-label="Rewrite instruction">
+              <p v-if="rewriteError" class="reader-error" role="alert">{{ rewriteError }}</p>
+              <div v-if="rewrite && rewrite.target === 'generationDraftText'">
+                <div class="chapter-text" style="font-size:1rem; margin-top:1rem;">{{ rewrite.result }}</div>
+                <div class="screen-actions">
+                  <button class="secondary-button" type="button" @click="rewrite = null">Discard</button>
+                  <button class="primary-button" type="button" @click="applyRewrite">Replace selection</button>
+                </div>
+              </div>
+            </div>
               <p class="muted-copy">{{ draftWordCount }} words{{ draftTargetWords ? ' of ' + draftTargetWords + ' target' : '' }}</p>
               <div class="screen-actions">
                 <button class="secondary-button" type="button" @click="saveGenerationDraft" :disabled="generationSaving">Save draft</button>
@@ -805,6 +856,54 @@
       </section>
 
       <!-- REFERENCES SCREEN -->
+      <section v-else-if="currentView === 'compendium'" class="screen">
+        <div class="screen-heading">
+          <div>
+            <p class="screen-kicker">Story bible</p>
+            <h1>Compendium</h1>
+            <p>{{ selectedStory ? selectedStory.display_name : 'Choose a story first.' }}</p>
+            <p class="muted-copy">Characters and places found in your chapters. Fix mistakes or add your own. A locked entry is never overwritten by later chapters.</p>
+          </div>
+          <button class="secondary-button" type="button" @click="openView('reader')">Back to reading</button>
+        </div>
+        <div v-if="selectedStory" class="stack">
+          <p v-if="compendiumError" class="reader-error" role="alert">{{ compendiumError }}</p>
+          <section class="panel">
+            <div class="screen-actions">
+              <select class="field-control" v-model="newEntryKind" aria-label="Kind of new entry">
+                <option v-for="(fields, kind) in compendiumKinds" :key="kind" :value="kind">{{ kind.replace('_', ' ') }}</option>
+              </select>
+              <button class="primary-button" type="button" @click="newEntry">Add entry</button>
+            </div>
+            <form v-if="entryDraft" @submit.prevent="saveEntry">
+              <h2>{{ entryDraft.id ? 'Edit' : 'New' }} {{ entryDraft.kind.replace('_', ' ') }}</h2>
+              <div v-for="name in compendiumKinds[entryDraft.kind]" :key="name">
+                <label class="field-label" :for="'entry-' + name">{{ name.replace('_', ' ') }}</label>
+                <textarea v-if="name === 'description' || name === 'meta_info'" :id="'entry-' + name" class="field-control" v-model="entryDraft.fields[name]" rows="3"></textarea>
+                <input v-else :id="'entry-' + name" class="field-control" v-model="entryDraft.fields[name]" :required="name === 'name'">
+              </div>
+              <label><input type="checkbox" v-model="entryDraft.locked"> Lock against automatic updates</label>
+              <div class="screen-actions">
+                <button class="secondary-button" type="button" @click="entryDraft = null">Cancel</button>
+                <button class="primary-button" type="submit">Save entry</button>
+              </div>
+            </form>
+          </section>
+          <section class="panel">
+            <p v-if="!compendium.length" class="muted-copy">Nothing here yet.</p>
+            <ul class="job-list">
+              <li v-for="entry in compendium" :key="entry.kind + entry.id" class="job-row">
+                <div><strong>{{ entry.fields.name }}</strong><small>{{ entry.kind.replace('_', ' ') }}{{ entry.locked ? ' · locked' : '' }}</small></div>
+                <div class="screen-actions">
+                  <button class="secondary-button" type="button" @click="editEntry(entry)">Edit</button>
+                  <button class="secondary-button" type="button" @click="deleteEntry(entry)">Delete</button>
+                </div>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </section>
+
       <section v-else-if="currentView === 'references'" class="screen">
         <div class="screen-heading">
           <div><p class="screen-kicker">Writer resources</p><h1>Style reference library</h1><p>Reference material is used only as prose-style inspiration, never as story canon.</p></div>
@@ -843,6 +942,18 @@
           <div><p class="screen-kicker">Workspace</p><h1>Story setup</h1><p>Keep the manuscript separate from the controls that shape it.</p></div>
           <button class="secondary-button" type="button" @click="openView('reader')">Back to reading</button>
         </div>
+
+          <section class="panel">
+            <h2>New story</h2>
+            <p class="muted-copy">Say what you feel like reading, or leave it empty for a surprise. The rest is written for you.</p>
+            <label class="field-label" for="story-idea">Idea</label>
+            <textarea id="story-idea" class="field-control" v-model="storyIdea" maxlength="2000" rows="3" placeholder="e.g. a disgraced alchemist climbs a cultivation sect by poisoning it"></textarea>
+            <div class="screen-actions">
+              <select class="field-control" v-model.number="ideaChapterWords" aria-label="Chapter length"><option :value="2000">Short chapters</option><option :value="3000">Medium chapters</option><option :value="6000">Long chapters</option></select>
+              <button class="primary-button" type="button" @click="writeFromIdea" :disabled="ideaBusy">{{ ideaBusy ? 'Inventing your story…' : 'Write it for me' }}</button>
+            </div>
+            <p v-if="ideaError" class="reader-error" role="alert">{{ ideaError }}</p>
+          </section>
 
         <section v-if="selectedStory" class="stack">
           <div class="panel">
@@ -917,6 +1028,16 @@
         <button class="small-button" type="button" @click="openView('generation'); showChapterDrawer=false" :disabled="!selectedStory">Generate</button>
       </div>
 
+      <div class="drawer-story-tools" v-if="chapters.length && selectedStoryId">
+        <button class="small-button" type="button" @click="togglePicking" :aria-pressed="picking">{{ picking ? 'Done' : 'Save to phone' }}</button>
+        <template v-if="picking">
+          <button class="small-button" type="button" @click="picked = chapters.map(chapter => chapter.number)">All</button>
+          <button class="small-button" type="button" @click="pickUnsaved">New</button>
+          <button class="small-button" type="button" @click="picked = []">None</button>
+          <a v-if="picked.length" class="small-button" :href="exportHref" @click="rememberSaved" download>Download EPUB ({{ picked.length }})</a>
+        </template>
+      </div>
+
       <div class="drawer-search">
         <label class="sr-only" for="chapter-search">Find a chapter</label>
         <input id="chapter-search" type="search" v-model="searchQuery" placeholder="Search title or number" autocomplete="off" :disabled="!chapters.length">
@@ -928,7 +1049,8 @@
         <div v-else-if="!chapters.length" class="rail-message">No chapters in this story yet.</div>
         <ul v-else-if="filteredChapters.length" class="chapter-list" aria-label="Chapters">
           <li v-for="chapter in filteredChapters" :key="chapter.id">
-            <button class="chapter-item" type="button" @click="loadChapter(chapter.id)" :aria-current="currentChapter && currentChapter.id === chapter.id ? 'page' : null">
+            <label v-if="picking" class="chapter-item"><input type="checkbox" :value="chapter.number" v-model="picked"> {{ chapter.number }}. {{ chapter.title || 'Untitled chapter' }}</label>
+            <button v-else class="chapter-item" type="button" @click="loadChapter(chapter.id)" :aria-current="currentChapter && currentChapter.id === chapter.id ? 'page' : null">
               <span class="chapter-number">{{ String(chapter.number).padStart(2, '0') }}</span>
               <span class="chapter-item-title">{{ chapter.title || 'Untitled chapter' }}</span>
             </button>
@@ -981,6 +1103,7 @@
       { key: 'content_preferences', label: 'Content preferences (notes)', multiline: true, wide: true },
       { key: 'world_requirements', label: 'World requirements', multiline: true, wide: true },
       { key: 'character_requirements', label: 'Character requirements', multiline: true, wide: true },
+      { key: 'protagonist_example', label: 'Protagonist example (writer only, shows his temperament, never written as a scene)', multiline: true, wide: true, rows: 3 },
       { key: 'progression_requirements', label: 'Progression requirements', multiline: true, wide: true },
       { key: 'plot_requirements', label: 'Plot requirements', multiline: true, wide: true },
       { key: 'structure_requirements', label: 'Structure requirements', multiline: true, wide: true },
@@ -992,7 +1115,7 @@
       { title: 'The story', keys: ['title', 'premise', 'genre', 'subgenre', 'tone', 'atmosphere', 'themes'] },
       { title: 'Voice and rhythm', keys: ['pov', 'tense', 'prose_preferences', 'dialogue_preferences', 'description_preferences', 'pacing', 'target_chapter_words'] },
       { title: 'Boundaries and content', keys: ['maturity', 'content_preferences', 'avoidances'] },
-      { title: 'World, characters and shape', keys: ['world_requirements', 'character_requirements', 'progression_requirements', 'plot_requirements', 'structure_requirements', 'reference_profile_ids', 'custom_instructions'] }
+      { title: 'World, characters and shape', keys: ['world_requirements', 'character_requirements', 'protagonist_example', 'progression_requirements', 'plot_requirements', 'structure_requirements', 'reference_profile_ids', 'custom_instructions'] }
     ];
     const ARRAY_FIELDS = ['themes', 'avoidances', 'reference_profile_ids'];
     const EMPTY_FORM = () => Object.fromEntries(SPEC_FIELDS.map(field => [field.key, field.numeric ? null : (ARRAY_FIELDS.includes(field.key) ? '' : '')]));
@@ -1001,13 +1124,13 @@
       data() {
         return {
           stories: [], selectedStoryId: '', chapters: [], currentChapter: null,
-          currentView: 'reader', showChapterDrawer: false,
+          currentView: 'reader', showChapterDrawer: false, picking: false, picked: [],
           selectedChapterId: null, chapterCache: new Map(), searchQuery: '',
           initialLoading: true, loadingChapters: false, chaptersError: '', loading: false,
           generationSteering: '', generationJob: null, generationDraft: null,
           generationDraftText: '', generationStarting: false, generationSaving: false,
           generationError: '', generationTimer: null,
-          generationChapterCount: 1, generationUseStyleReference: false, generationReferenceBookId: '', discardPreviousAttempt: false,
+          generationChapterCount: 1, generationUseStyleReference: true, generationReferenceBookId: '', discardPreviousAttempt: false,
           recentJobs: [], recentJobsLoading: false,
           referenceBooks: [], referenceBooksLoading: false, referenceBooksError: '',
           referenceUploadFile: null, referenceUploadTitle: '', referenceUploadScope: 'global',
@@ -1022,15 +1145,30 @@
           mobileContextCollapsed: window.matchMedia('(max-width: 720px)').matches,
           desktopNavCollapsed: false, desktopContextCollapsed: false,
           isMobileLayout: window.matchMedia('(max-width: 720px)').matches,
-          fontSize: 18, darkMode: false, dialogReturnFocus: null,
+          fontSize: Number(localStorage.getItem('fontSize')) || 18, darkMode: localStorage.getItem('darkMode') === '1',
+          keepAhead: localStorage.getItem('keepAhead') !== '0', storyIdea: '', ideaChapterWords: 3000, ideaBusy: false, ideaError: '', dialogReturnFocus: null,
           clockTick: Date.now(), clockTimer: null, showLiveDraft: true,
           editingChapter: false, editChapterTitle: '', editChapterText: '',
           editChapterError: '', savingChapterEdit: false,
-          storyCostUsd: null, storyCostLoading: false
+          storyCostUsd: null, storyCostLoading: false,
+          rewritePreset: 'tighten', rewriteInstruction: '', rewrite: null, rewriteBusy: false, rewriteError: '',
+          compendium: [], compendiumError: '', entryDraft: null, newEntryKind: 'character', proseReport: null,
+          compendiumKinds: {
+            character: ['name', 'role', 'pronoun', 'race', 'power_level', 'age', 'description'],
+            faction: ['name', 'type', 'realm', 'description', 'meta_info'],
+            location: ['name', 'type', 'description', 'meta_info'],
+            power_system: ['name', 'stage_order', 'description', 'meta_info'],
+            species: ['name', 'traits', 'description', 'meta_info'],
+            ability: ['name', 'description']
+          }
         };
       },
       computed: {
         selectedStory() { return this.stories.find(story => String(story.id) === String(this.selectedStoryId)) || null; },
+        exportHref() {
+          const numbers = [...this.picked].sort((a, b) => a - b).join(',');
+          return `/stories/${encodeURIComponent(this.selectedStoryId)}/export?format=epub&chapters=${numbers}`;
+        },
         filteredChapters() {
           const query = this.searchQuery.trim().toLocaleLowerCase();
           if (!query) return this.chapters;
@@ -1084,7 +1222,48 @@
         summaryItems() { return [{ key: 'title', label: 'Novel title' }, { key: 'genre', label: 'Genre' }, { key: 'tone', label: 'Tone' }, { key: 'pov', label: 'Point of view' }, { key: 'premise', label: 'Premise' }, { key: 'themes', label: 'Themes' }]; },
         specSections() { return SECTIONS.map(section => ({ title: section.title, fields: section.keys.map(key => SPEC_FIELDS.find(field => field.key === key)) })); }
       },
+      watch: {
+        fontSize(value) { localStorage.setItem('fontSize', value); },
+        darkMode(value) { localStorage.setItem('darkMode', value ? '1' : '0'); },
+        keepAhead(value) { localStorage.setItem('keepAhead', value ? '1' : '0'); if (value) this.maybeReadAhead(); },
+        currentChapter(chapter) {
+          if (!chapter || !this.selectedStoryId) return;
+          localStorage.setItem('place:' + this.selectedStoryId, chapter.id);
+          this.maybeReadAhead();
+        }
+      },
       methods: {
+        async writeFromIdea() {
+          this.ideaBusy = true; this.ideaError = '';
+          try {
+            const story = await this.request('/stories/from-idea', { method: 'POST', body: JSON.stringify({ idea: this.storyIdea, chapter_words: this.ideaChapterWords }) });
+            this.stories = [...this.stories, story]; this.selectedStoryId = String(story.id); this.storyIdea = '';
+            await this.selectStory(); this.openView('generation');
+          } catch (error) { this.ideaError = typeof error.detail === 'string' ? error.detail : 'The story could not be started. Try again.'; }
+          finally { this.ideaBusy = false; }
+        },
+        resumeReading() {
+          if (this.currentChapter || !this.chapters.length) return;
+          const saved = Number(localStorage.getItem('place:' + this.selectedStoryId));
+          const chapter = this.chapters.find(item => item.id === saved) || this.chapters[0];
+          const view = this.currentView;
+          this.loadChapter(chapter.id); this.currentView = view;
+        },
+        async maybeReadAhead() {
+          const newest = this.chapters[this.chapters.length - 1];
+          if (!this.keepAhead || !newest || !this.currentChapter || this.currentChapter.id !== newest.id) return;
+          if (!this.specExists || this.generationActive || this.generationStarting) return;
+          // A stopped or cancelled run is never restarted on its own.
+          if (this.generationJob && this.generationJob.status !== 'published') return;
+          const storyId = String(this.selectedStoryId);
+          this.generationStarting = true;
+          try {
+            const job = await this.request(`/stories/${encodeURIComponent(storyId)}/generation/jobs`, { method: 'POST', body: JSON.stringify({ chapter_count: 2, use_style_reference: true }) });
+            if (storyId !== String(this.selectedStoryId)) return;
+            this.generationJob = job; this.scheduleGenerationPoll();
+          } catch (_) { /* another run is active; its chapters will show up */ }
+          finally { this.generationStarting = false; }
+        },
         openView(view) {
           if (!['reader', 'generation', 'references', 'story'].includes(view)) return;
           this.currentView = view;
@@ -1123,7 +1302,9 @@
         async retryWorkspace() { this.initialLoading = true; await this.fetchStories(); },
         async selectStory() {
           this.stopGenerationPolling(); this.generationJob = null; this.generationDraft = null; this.generationError = '';
-          this.generationSteering = ''; this.generationChapterCount = 1; this.generationUseStyleReference = false; this.generationReferenceBookId = '';
+          this.compendium = []; this.entryDraft = null; this.proseReport = null; this.rewrite = null; this.picking = false; this.picked = [];
+          if (this.currentView === 'compendium') this.loadCompendium();
+          this.generationSteering = ''; this.generationChapterCount = 1; this.generationUseStyleReference = true; this.generationReferenceBookId = '';
           this.currentChapter = null; this.selectedChapterId = null; this.chapterCache.clear(); this.searchQuery = ''; this.saveMessage = '';
           if (this.selectedStoryId) await this.loadSelectedStory();
           else { this.spec = null; this.specExists = false; this.referenceBooks = []; this.storyCostUsd = null; await this.fetchChapters(); }
@@ -1133,6 +1314,8 @@
           await Promise.all([this.fetchSpecification(), this.fetchChapters(), this.fetchReferenceBooks(), this.fetchStoryCost()]);
           await this.restoreGenerationState();
           await this.fetchRecentJobs();
+          this.resumeReading();
+          this.maybeReadAhead();
         },
         async fetchRecentJobs() {
           if (!this.selectedStoryId) { this.recentJobs = []; return; }
@@ -1397,11 +1580,12 @@
                 const chapterId = this.generationJob.published_chapter_id || this.generationJob.stage_progress?.published_chapter_id;
                 await this.fetchChapters();
                 if (storyId !== String(this.selectedStoryId) || jobId !== this.generationJob?.id) return;
-                if (chapterId) await this.loadChapter(chapterId);
+                if (chapterId && !this.currentChapter) await this.loadChapter(chapterId);
                 await this.fetchRecentJobs();
                 await this.fetchStoryCost();
+                await this.restoreGenerationState();
               } else if (this.generationActive) this.scheduleGenerationPoll();
-              else await this.fetchRecentJobs();
+              else { await this.fetchRecentJobs(); await this.restoreGenerationState(); }
             } catch (_) {
               if (storyId !== String(this.selectedStoryId) || jobId !== this.generationJob?.id) return;
               this.generationError = 'Connection interrupted. Generation status will be checked again shortly.';
@@ -1526,7 +1710,63 @@
           finally { this.generationSaving = false; }
         },
         async revalidateGenerationDraft() { await this.saveGenerationDraft(true); },
+        async rewriteSelection(target, event) {
+          const area = event.target.closest('.rewrite-box').previousElementSibling;
+          const start = area.selectionStart, end = area.selectionEnd;
+          const text = this[target].slice(start, end);
+          this.rewrite = null;
+          if (!text.trim()) { this.rewriteError = 'Select the text you want rewritten first.'; return; }
+          if (text.length > 8000) { this.rewriteError = 'Select 8,000 characters or fewer.'; return; }
+          this.rewriteBusy = true; this.rewriteError = '';
+          try {
+            const result = await this.request(`/stories/${encodeURIComponent(this.selectedStoryId)}/rewrite`, { method: 'POST', body: JSON.stringify({ text, preset: this.rewritePreset, instruction: this.rewriteInstruction.trim() || null }) });
+            this.rewrite = { target, start, end, original: text, result: result.text };
+          } catch (error) { this.rewriteError = typeof error.detail === 'string' ? error.detail : 'The rewrite failed. Your text is unchanged.'; }
+          finally { this.rewriteBusy = false; }
+        },
+        applyRewrite() {
+          const { target, start, end, original, result } = this.rewrite;
+          if (this[target].slice(start, end) !== original) { this.rewriteError = 'The text changed since you selected it. Select it again.'; this.rewrite = null; return; }
+          this[target] = this[target].slice(0, start) + result + this[target].slice(end);
+          this.rewrite = null;
+        },
+        compendiumPath(suffix = '') { return `/stories/${encodeURIComponent(this.selectedStoryId)}/compendium${suffix}`; },
+        async loadCompendium() {
+          this.compendium = []; this.entryDraft = null; this.compendiumError = '';
+          if (!this.selectedStoryId) return;
+          try { this.compendium = await this.request(this.compendiumPath()); }
+          catch (_) { this.compendiumError = 'The compendium could not be loaded.'; }
+        },
+        newEntry() { this.entryDraft = { kind: this.newEntryKind, id: null, fields: {}, locked: true }; },
+        editEntry(entry) { this.entryDraft = { kind: entry.kind, id: entry.id, fields: { ...entry.fields }, locked: true }; },
+        async saveEntry() {
+          const { kind, id, fields, locked } = this.entryDraft;
+          try {
+            await this.request(this.compendiumPath(id ? `/${kind}/${id}` : `/${kind}`), { method: id ? 'PUT' : 'POST', body: JSON.stringify({ fields, locked }) });
+            await this.loadCompendium();
+          } catch (error) { this.compendiumError = typeof error.detail === 'string' ? error.detail : 'The entry could not be saved.'; }
+        },
+        async deleteEntry(entry) {
+          if (!window.confirm(`Delete ${entry.fields.name}?`)) return;
+          try {
+            const response = await fetch(this.compendiumPath(`/${entry.kind}/${entry.id}`), { method: 'DELETE' });
+            if (!response.ok) throw new Error();
+            await this.loadCompendium();
+          } catch (_) { this.compendiumError = 'The entry could not be deleted.'; }
+        },
+        async runProseCheck() {
+          try { this.proseReport = await this.request('/prose-check', { method: 'POST', body: JSON.stringify({ text: this.editChapterText }) }); }
+          catch (_) { this.editChapterError = 'The prose check failed.'; }
+        },
+        togglePicking() { this.picking = !this.picking; this.picked = []; },
+        pickUnsaved() {
+          const saved = Number(localStorage.getItem('saved:' + this.selectedStoryId)) || 0;
+          this.picked = this.chapters.map(chapter => chapter.number).filter(number => number > saved);
+        },
+        rememberSaved() { localStorage.setItem('saved:' + this.selectedStoryId, Math.max(...this.picked)); },
         startEditChapter() {
+          this.proseReport = null;
+          this.rewrite = null; this.rewriteError = '';
           if (!this.currentChapter) return;
           this.editChapterTitle = this.currentChapter.title || '';
           this.editChapterText = this.currentChapter.text || '';

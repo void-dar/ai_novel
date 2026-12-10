@@ -59,106 +59,105 @@ class SettingsTests(unittest.TestCase):
         self.assertTrue(settings.DATABASE_URL.startswith("postgresql+asyncpg://"))
         self.assertNotIn("private-value", repr(settings))
 
-    def test_minirouter_key_is_optional_and_uses_existing_environment_name(self):
+    def test_openrouter_key_is_optional_and_uses_existing_environment_name(self):
         with patch.dict(os.environ, {"DATABASE_URL": self.DATABASE_URL}, clear=True):
             settings_without_key = Settings.from_env()
 
-        self.assertIsNone(settings_without_key.MINIROUTER_API_KEY)
+        self.assertIsNone(settings_without_key.OPENROUTER_API_KEY)
 
         with patch.dict(
             os.environ,
             {
                 "DATABASE_URL": self.DATABASE_URL,
-                "minirouter_api_key": "dummy-minirouter-key",
-                "MINIROUTER_API_KEY": "wrong-case-key",
+                "OPENROUTER_API_KEY": "dummy-openrouter-key",
             },
             clear=True,
         ):
             settings_with_key = Settings.from_env()
 
-        self.assertEqual(settings_with_key.MINIROUTER_API_KEY, "dummy-minirouter-key")
-        self.assertNotIn("dummy-minirouter-key", repr(settings_with_key))
+        self.assertEqual(settings_with_key.OPENROUTER_API_KEY, "dummy-openrouter-key")
+        self.assertNotIn("dummy-openrouter-key", repr(settings_with_key))
         self.assertNotIn("wrong-case-key", repr(settings_with_key))
 
-    def test_whitespace_minirouter_key_is_treated_as_absent(self):
+    def test_whitespace_openrouter_key_is_treated_as_absent(self):
         with patch.dict(
             os.environ,
-            {"DATABASE_URL": self.DATABASE_URL, "minirouter_api_key": " \t\n "},
+            {"DATABASE_URL": self.DATABASE_URL, "OPENROUTER_API_KEY": " \t\n "},
             clear=True,
         ):
             settings = Settings.from_env()
 
-        self.assertIsNone(settings.MINIROUTER_API_KEY)
+        self.assertIsNone(settings.OPENROUTER_API_KEY)
 
-    def test_minirouter_key_preserves_content_and_strips_outer_whitespace(self):
+    def test_openrouter_key_preserves_content_and_strips_outer_whitespace(self):
         with patch.dict(
             os.environ,
             {
                 "DATABASE_URL": self.DATABASE_URL,
-                "minirouter_api_key": "  dummy key\twith spaces  ",
+                "OPENROUTER_API_KEY": "  dummy key\twith spaces  ",
             },
             clear=True,
         ):
             settings = Settings.from_env()
 
-        self.assertEqual(settings.MINIROUTER_API_KEY, "dummy key\twith spaces")
+        self.assertEqual(settings.OPENROUTER_API_KEY, "dummy key\twith spaces")
 
-    def test_minirouter_role_model_defaults_and_base_url(self):
+    def test_openrouter_role_model_defaults_and_base_url(self):
         with patch.dict(os.environ, {"DATABASE_URL": self.DATABASE_URL}, clear=True):
             settings = Settings.from_env()
 
-        self.assertEqual(settings.MINIROUTER_BASE_URL, "https://api.minirouter.sh/v1")
-        self.assertEqual(settings.MINIROUTER_WRITER_MODEL, "zai/glm-5.3-flash")
-        self.assertEqual(settings.MINIROUTER_ANALYSIS_MODEL, "zai/glm-5.3-flash")
-        self.assertEqual(settings.MINIROUTER_BRAIN_MODEL, "meta/llama-3.3-70b")
-        self.assertEqual(settings.MINIROUTER_RERANKER_MODEL, "inclusionai/ling-3.0-flash")
-        self.assertEqual(settings.MINIROUTER_PROOFREADER_MODEL, "meta/llama-3.1-8b")
+        self.assertEqual(settings.OPENROUTER_BASE_URL, "https://openrouter.ai/api/v1")
+        self.assertEqual(settings.OPENROUTER_WRITER_MODEL, "thedrummer/unslopnemo-12b")
+        self.assertEqual(settings.OPENROUTER_ANALYSIS_MODEL, "thedrummer/cydonia-24b-v4.1")
+        self.assertEqual(settings.OPENROUTER_BRAIN_MODEL, "thedrummer/cydonia-24b-v4.1")
+        self.assertEqual(settings.OPENROUTER_RERANKER_MODEL, "thedrummer/cydonia-24b-v4.1")
+        self.assertEqual(settings.OPENROUTER_PROOFREADER_MODEL, "thedrummer/cydonia-24b-v4.1")
 
-    def test_minirouter_operational_defaults_are_bounded(self):
+    def test_openrouter_operational_defaults_are_bounded(self):
         with patch.dict(os.environ, {"DATABASE_URL": self.DATABASE_URL}, clear=True):
             settings = Settings.from_env()
 
-        self.assertEqual(settings.MINIROUTER_JOB_TIMEOUT_MINUTES, 60)
-        self.assertEqual(settings.MINIROUTER_MAX_CALLS, 44)
-        self.assertEqual(settings.MINIROUTER_MAX_REVISIONS_PER_STAGE, 4)
-        self.assertEqual(settings.MINIROUTER_AMBIGUOUS_RETRY_MAX, 1)
-        self.assertEqual(settings.MINIROUTER_MAX_SECTIONS, 6)
-        self.assertEqual(settings.MINIROUTER_SECTION_TARGET_WORDS, 1250)
-        self.assertEqual(settings.MINIROUTER_SECTION_MAX_OUTPUT_TOKENS, 24000)
-        self.assertEqual(settings.MINIROUTER_REQUEST_TIMEOUT_SECONDS, 240)
-        self.assertEqual(settings.MINIROUTER_RERANKER_MAX_CALLS, 1)
+        self.assertEqual(settings.OPENROUTER_JOB_TIMEOUT_MINUTES, 60)
+        self.assertEqual(settings.OPENROUTER_MAX_CALLS, 44)
+        self.assertEqual(settings.OPENROUTER_MAX_REVISIONS_PER_STAGE, 2)
+        self.assertEqual(settings.OPENROUTER_AMBIGUOUS_RETRY_MAX, 1)
+        self.assertEqual(settings.OPENROUTER_MAX_SECTIONS, 6)
+        self.assertEqual(settings.OPENROUTER_SECTION_TARGET_WORDS, 1250)
+        self.assertEqual(settings.OPENROUTER_SECTION_MAX_OUTPUT_TOKENS, 24000)
+        self.assertEqual(settings.OPENROUTER_REQUEST_TIMEOUT_SECONDS, 240)
+        self.assertEqual(settings.OPENROUTER_RERANKER_MAX_CALLS, 1)
         self.assertEqual(
-            settings.MINIROUTER_WRITER_MAX_CALLS
-            + settings.MINIROUTER_BRAIN_MAX_CALLS
-            + settings.MINIROUTER_ANALYSIS_MAX_CALLS
-            + settings.MINIROUTER_RERANKER_MAX_CALLS,
-            settings.MINIROUTER_MAX_CALLS,
+            settings.OPENROUTER_WRITER_MAX_CALLS
+            + settings.OPENROUTER_BRAIN_MAX_CALLS
+            + settings.OPENROUTER_ANALYSIS_MAX_CALLS
+            + settings.OPENROUTER_RERANKER_MAX_CALLS,
+            settings.OPENROUTER_MAX_CALLS,
         )
 
-    def test_invalid_minirouter_base_url_is_rejected_without_echoing_it(self):
-        bad_url = "file:///private/dummy-minirouter-key"
+    def test_invalid_openrouter_base_url_is_rejected_without_echoing_it(self):
+        bad_url = "file:///private/dummy-openrouter-key"
         with patch.dict(
             os.environ,
-            {"DATABASE_URL": self.DATABASE_URL, "MINIROUTER_BASE_URL": bad_url},
+            {"DATABASE_URL": self.DATABASE_URL, "OPENROUTER_BASE_URL": bad_url},
             clear=True,
         ):
             with self.assertRaises(ValueError) as raised:
                 Settings.from_env()
 
         self.assertNotIn(bad_url, str(raised.exception))
-        self.assertNotIn("dummy-minirouter-key", str(raised.exception))
+        self.assertNotIn("dummy-openrouter-key", str(raised.exception))
 
-    def test_minirouter_base_url_rejects_invalid_hostname(self):
+    def test_openrouter_base_url_rejects_invalid_hostname(self):
         bad_url = "https://^/v1"
         with patch.dict(
             os.environ,
-            {"DATABASE_URL": self.DATABASE_URL, "MINIROUTER_BASE_URL": bad_url},
+            {"DATABASE_URL": self.DATABASE_URL, "OPENROUTER_BASE_URL": bad_url},
             clear=True,
         ):
             with self.assertRaises(ValueError):
                 Settings.from_env()
 
-    def test_minirouter_base_url_accepts_dns_localhost_ip_and_ipv6_hosts(self):
+    def test_openrouter_base_url_accepts_dns_localhost_ip_and_ipv6_hosts(self):
         for base_url in (
             "https://api.example.com/v1",
             "http://localhost/v1",
@@ -170,25 +169,25 @@ class SettingsTests(unittest.TestCase):
                     os.environ,
                     {
                         "DATABASE_URL": self.DATABASE_URL,
-                        "MINIROUTER_BASE_URL": base_url,
+                        "OPENROUTER_BASE_URL": base_url,
                     },
                     clear=True,
                 ):
                     settings = Settings.from_env()
 
-                self.assertEqual(settings.MINIROUTER_BASE_URL, base_url)
+                self.assertEqual(settings.OPENROUTER_BASE_URL, base_url)
 
-    def test_invalid_minirouter_timeout_and_budget_values_are_rejected(self):
+    def test_invalid_openrouter_timeout_and_budget_values_are_rejected(self):
         invalid_settings = (
-            ("MINIROUTER_REQUEST_TIMEOUT_SECONDS", "0"),
-            ("MINIROUTER_REQUEST_TIMEOUT_SECONDS", "301"),
-            ("MINIROUTER_JOB_TIMEOUT_MINUTES", "61"),
-            ("MINIROUTER_MAX_CALLS", "61"),
-            ("MINIROUTER_MAX_REVISIONS_PER_STAGE", "7"),
-            ("MINIROUTER_AMBIGUOUS_RETRY_MAX", "2"),
-            ("MINIROUTER_MAX_SECTIONS", "0"),
-            ("MINIROUTER_SECTION_TARGET_WORDS", "0"),
-            ("MINIROUTER_SECTION_MAX_OUTPUT_TOKENS", "28001"),
+            ("OPENROUTER_REQUEST_TIMEOUT_SECONDS", "0"),
+            ("OPENROUTER_REQUEST_TIMEOUT_SECONDS", "301"),
+            ("OPENROUTER_JOB_TIMEOUT_MINUTES", "61"),
+            ("OPENROUTER_MAX_CALLS", "61"),
+            ("OPENROUTER_MAX_REVISIONS_PER_STAGE", "7"),
+            ("OPENROUTER_AMBIGUOUS_RETRY_MAX", "2"),
+            ("OPENROUTER_MAX_SECTIONS", "0"),
+            ("OPENROUTER_SECTION_TARGET_WORDS", "0"),
+            ("OPENROUTER_SECTION_MAX_OUTPUT_TOKENS", "28001"),
         )
         for name, value in invalid_settings:
             with self.subTest(setting=name, value=value):
@@ -200,14 +199,14 @@ class SettingsTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         Settings.from_env()
 
-    def test_invalid_minirouter_number_is_rejected_without_echoing_key(self):
-        dummy_key = "dummy-minirouter-key"
+    def test_invalid_openrouter_number_is_rejected_without_echoing_key(self):
+        dummy_key = "dummy-openrouter-key"
         with patch.dict(
             os.environ,
             {
                 "DATABASE_URL": self.DATABASE_URL,
-                "minirouter_api_key": dummy_key,
-                "MINIROUTER_REQUEST_TIMEOUT_SECONDS": "not-a-number",
+                "OPENROUTER_API_KEY": dummy_key,
+                "OPENROUTER_REQUEST_TIMEOUT_SECONDS": "not-a-number",
             },
             clear=True,
         ):
@@ -216,12 +215,12 @@ class SettingsTests(unittest.TestCase):
 
         self.assertNotIn(dummy_key, str(raised.exception))
 
-    def test_empty_minirouter_role_model_is_rejected(self):
+    def test_empty_openrouter_role_model_is_rejected(self):
         with patch.dict(
             os.environ,
             {
                 "DATABASE_URL": self.DATABASE_URL,
-                "MINIROUTER_WRITER_MODEL": " ",
+                "OPENROUTER_WRITER_MODEL": " ",
             },
             clear=True,
         ):

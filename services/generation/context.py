@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 import json
 from typing import Any, Iterable
@@ -35,6 +36,7 @@ DEFAULT_TEXT_BUDGET = 24_000
 SPECIFICATION_MAX_CHARS = 8_000
 ENTITY_FIELD_MAX_CHARS = 500
 ENTITY_TEXT_BUDGET = 12_000
+SUMMARY_MAX_CHARS = 1_500
 MAX_STYLE_EXCERPTS = 8
 STYLE_EXCERPT_TEXT_BUDGET = 6_000
 
@@ -215,22 +217,31 @@ async def build_story_context(
             chapter_text_budget = 0
             chunk_text_budget = text_budget
 
-    bounded_chapters: list[AcceptedChapter] = []
+    # Summaries are cheap and carry the long-range plot, so every chapter gets
+    # its summary before any full text is spent. Text is kept from the END:
+    # a new chapter continues from where the last one stopped, not from how
+    # it opened.
     chapter_remaining = chapter_text_budget
+    summaries: dict[int, str] = {}
     for row in recent_rows:
-        summary, chapter_remaining = _take_text(row.summary or "", chapter_remaining)
-        text, chapter_remaining = _take_text(row.text or "", chapter_remaining)
+        summaries[row.id], chapter_remaining = _take_text(
+            (row.summary or "")[:SUMMARY_MAX_CHARS], chapter_remaining
+        )
+    bounded_chapters: list[AcceptedChapter] = []
+    for row in recent_rows:
+        text = _take_tail(row.text or "", chapter_remaining)
+        chapter_remaining -= len(text)
+        if not text and not summaries[row.id] and chapter_remaining <= 0:
+            continue
         bounded_chapters.append(
             AcceptedChapter(
                 id=row.id,
                 number=row.number,
                 title=_clip_string(row.title, 500),
-                summary=summary or None,
+                summary=summaries[row.id] or None,
                 text=text,
             )
         )
-        if chapter_remaining <= 0:
-            break
     bounded_chapters.sort(key=lambda chapter: (chapter.number, chapter.id))
 
     entity_specs: tuple[tuple[type, str, tuple[str, ...]], ...] = (
@@ -455,25 +466,34 @@ async def _load_style_excerpts(
             key=lambda row: row.chunk_number,
         )
         texts = [row.text for row in rows]
+        if len(texts) > 10:
+            # The ends of a published book are covers, contents and ads.
+            texts = texts[3:-2]
         if texts:
             per_book[book.id] = texts
 
     if not per_book:
         return ()
 
-    excerpts: list[str] = []
-    remaining_budget = STYLE_EXCERPT_TEXT_BUDGET
+    # One short passage from every book (more from each when the library is small).
     book_ids = list(per_book.keys())
-    for slot in range(MAX_STYLE_EXCERPTS):
-        if remaining_budget <= 0:
-            break
-        book_id = book_ids[slot % len(book_ids)]
-        book_chunks = per_book[book_id]
+    slots = min(MAX_STYLE_EXCERPTS, max(len(book_ids), 4))
+    excerpts: list[str] = []
+    for slot in range(slots):
+        book_chunks = per_book[book_ids[slot % len(book_ids)]]
         offset = (rotation + slot // len(book_ids)) % len(book_chunks)
-        text, remaining_budget = _take_text(book_chunks[offset], remaining_budget)
-        if text:
+        text = _whole_sentences(book_chunks[offset], STYLE_EXCERPT_TEXT_BUDGET // slots)
+        if text and text not in excerpts:
             excerpts.append(text)
     return tuple(excerpts)
+
+
+def _whole_sentences(chunk: str, limit: int) -> str:
+    """A passage of at most ``limit`` characters that starts and ends cleanly."""
+    opening = re.search(r"[.!?][\"\u201d]?\s+(?=[\"\u201cA-Z])", chunk[: limit // 3])
+    text = chunk[opening.end() if opening else 0 :][:limit]
+    last = max(text.rfind(mark) for mark in (". ", '." ', "! ", "? ", ".\n"))
+    return text[: last + 1] if last > limit // 2 else text
 
 
 def _take_text(value: str, budget: int) -> tuple[str, int]:
@@ -481,6 +501,10 @@ def _take_text(value: str, budget: int) -> tuple[str, int]:
         return "", budget
     result = value[:budget]
     return result, budget - len(result)
+
+
+def _take_tail(value: str, budget: int) -> str:
+    return value[-budget:] if budget > 0 and value else ""
 
 
 def _clip_string(value: Any, maximum: int) -> str | None:

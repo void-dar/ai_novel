@@ -1,4 +1,4 @@
-"""Bounded, fail-open GPT-OSS 20B relevance ranking for story-owned chunks."""
+"""Bounded, fail-open model relevance ranking for story-owned chunks."""
 
 from __future__ import annotations
 

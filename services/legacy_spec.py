@@ -65,7 +65,7 @@ def legacy_novel_spec() -> NovelSpecificationCreate:
             "pov": "Primarily from the main character's perspective, with occasional POV switches.",
             "prose_preferences": "Immersive prose with vivid descriptions and dynamic interactions.",
             "pacing": "Natural progression, with each chapter building on the last.",
-            "target_chapter_words": 6000,
+            "target_chapter_words": 4000,
             "world_requirements": (
                 "Continuously expand a consistent world with abundant racial variety, "
                 "including humans, elves, dwarves, orcs, goblins, demons, angels, dragons, "
@@ -76,7 +76,10 @@ def legacy_novel_spec() -> NovelSpecificationCreate:
             "character_requirements": (
                 "The main character is evil, cold, charismatic, and cunning; he is lascivious "
                 "and has many romantic/sexual entanglements, doesn't share his women, "
-                "and his women are loyal whether they like it or not."
+                "and his women are loyal whether they like it or not. He can play meek or agreeable "
+                "when it suits him while privately scheming. Gacha-style harem collection of "
+                "distinct women (race, rank, ability, rarity) over many chapters; conquest matters "
+                "more than courtship."
             ),
             "progression_requirements": (
                 "The main character starts weak and grows to become the strongest. "
@@ -128,10 +131,10 @@ async def seed_legacy_story(session) -> tuple[Story, NovelSpecification, bool]:
         )
         session.add(specification)
         changed = True
-    elif (specification.data or {}).get("target_chapter_words") == 15000:
+    elif (specification.data or {}).get("target_chapter_words") in (15000, 6000):
         specification.data = {
             **specification.data,
-            "target_chapter_words": 6000,
+            "target_chapter_words": 4000,
         }
         changed = True
 

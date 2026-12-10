@@ -13,11 +13,11 @@ from typing import Any
 import httpx
 
 from ai_novel.config import Settings
-from ai_novel.llm.minirouter import (
+from ai_novel.llm.openrouter import (
     AuthenticationError,
     ConfigurationError,
     ClientRequestError,
-    MiniRouterTransport,
+    OpenRouterTransport,
     ModelDeniedError,
     NoCreditsError,
     ProviderServerError,
@@ -33,7 +33,7 @@ from ai_novel.llm.minirouter import (
 def settings(api_key: str | None = "test-secret") -> Settings:
     return Settings(
         DATABASE_URL="postgresql+asyncpg://user:pass@localhost/db",
-        MINIROUTER_API_KEY=api_key,
+        OPENROUTER_API_KEY=api_key,
     )
 
 
@@ -53,7 +53,7 @@ def completion_response(**overrides: Any) -> httpx.Response:
     return httpx.Response(200, json=body)
 
 
-class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
+class OpenRouterTransportTests(unittest.IsolatedAsyncioTestCase):
     def test_cost_accepts_only_finite_non_negative_numbers(self):
         self.assertEqual(_cost(0.000123), 0.000123)
         self.assertEqual(_cost(0), 0.0)
@@ -91,7 +91,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
             "import socket; "
             "socket.socket.connect = lambda *args, **kwargs: "
             "(_ for _ in ()).throw(AssertionError('network access during import')); "
-            "import ai_novel.llm.minirouter"
+            "import ai_novel.llm.openrouter"
         )
 
         result = subprocess.run(
@@ -115,12 +115,12 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
             return completion_response()
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            transport = MiniRouterTransport(settings(), client)
+            transport = OpenRouterTransport(settings(), client)
             result = await transport.complete(
                 "brain", system_prompt="system", user_prompt="user", max_tokens=77
             )
 
-        self.assertEqual(captured["url"], "https://api.minirouter.sh/v1/chat/completions")
+        self.assertEqual(captured["url"], "https://openrouter.ai/api/v1/chat/completions")
         self.assertIn(
             "Authorization", captured["headers"], "authorization header was not sent"
         )
@@ -131,16 +131,19 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             captured["payload"],
             {
-                "model": "openai/gpt-4.1-nano",
+                "model": "thedrummer/cydonia-24b-v4.1",
                 "messages": [
                     {"role": "system", "content": "system"},
                     {"role": "user", "content": "user"},
                 ],
                 "max_tokens": 77,
+                "temperature": 0.6,
+                "provider": {"sort": "price", "allow_fallbacks": True},
+                "response_format": {"type": "json_object"},
             },
         )
         self.assertEqual(result.text, "hello")
-        self.assertEqual(result.metadata.model, "openai/gpt-4.1-nano")
+        self.assertEqual(result.metadata.model, "thedrummer/cydonia-24b-v4.1")
         self.assertEqual(result.metadata.request_id, "req_123-safe")
         self.assertEqual(result.metadata.prompt_tokens, 3)
         self.assertEqual(result.metadata.completion_tokens, 2)
@@ -156,16 +159,17 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
 
         configured = Settings(
             DATABASE_URL="postgresql+asyncpg://user:pass@localhost/db",
-            MINIROUTER_API_KEY="test-secret",
-            MINIROUTER_ANALYSIS_MODEL="analysis/model",
-            MINIROUTER_SECTION_MAX_OUTPUT_TOKENS=91,
+            OPENROUTER_API_KEY="test-secret",
+            OPENROUTER_ANALYSIS_MODEL="thedrummer/unslopnemo-12b",
+            OPENROUTER_SECTION_MAX_OUTPUT_TOKENS=91,
         )
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            await MiniRouterTransport(configured, client).complete(
+            await OpenRouterTransport(configured, client).complete(
                 "analysis", system_prompt="s", user_prompt="u"
             )
 
-        self.assertEqual(captured["model"], "analysis/model")
+        self.assertEqual(captured["model"], "thedrummer/unslopnemo-12b")
+        self.assertNotIn("response_format", captured)
         self.assertEqual(captured["max_tokens"], 91)
 
     async def test_reranker_role_uses_configured_model_and_output_limit(self):
@@ -176,11 +180,11 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
             return completion_response()
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            await MiniRouterTransport(settings(), client).complete(
+            await OpenRouterTransport(settings(), client).complete(
                 "reranker", system_prompt="s", user_prompt="u", max_tokens=256
             )
 
-        self.assertEqual(captured["model"], "openai/gpt-oss-20b")
+        self.assertEqual(captured["model"], "thedrummer/cydonia-24b-v4.1")
         self.assertEqual(captured["max_tokens"], 256)
 
     async def test_role_output_caps_allow_the_exact_model_limit(self):
@@ -191,7 +195,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
             return completion_response()
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            transport = MiniRouterTransport(settings(), client)
+            transport = OpenRouterTransport(settings(), client)
             await transport.complete(
                 "writer", system_prompt="s", user_prompt="u", max_tokens=24000
             )
@@ -212,7 +216,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
             raise AssertionError("over-limit output tokens must not send a request")
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(fail_if_called)) as client:
-            transport = MiniRouterTransport(settings(), client)
+            transport = OpenRouterTransport(settings(), client)
             over_limits = (
                 ("writer", 24001),
                 ("analysis", 16385),
@@ -233,7 +237,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             Settings(
                 DATABASE_URL="postgresql+asyncpg://user:pass@localhost/db",
-                MINIROUTER_SECTION_MAX_OUTPUT_TOKENS=28001,
+                OPENROUTER_SECTION_MAX_OUTPUT_TOKENS=28001,
             )
 
     async def test_missing_or_blank_key_is_rejected_without_echoing_key(self):
@@ -241,9 +245,9 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(key=key):
                 async with httpx.AsyncClient() as client:
                     with self.assertRaises(ConfigurationError) as raised:
-                        MiniRouterTransport(settings(key), client)
+                        OpenRouterTransport(settings(key), client)
                 self.assertEqual(
-                    str(raised.exception), "MiniRouter API key is not configured"
+                    str(raised.exception), "OpenRouter API key is not configured"
                 )
 
     async def test_auth_error_does_not_expose_upstream_body(self):
@@ -253,11 +257,11 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(401, text=secret_body)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            transport = MiniRouterTransport(settings(), client)
+            transport = OpenRouterTransport(settings(), client)
             with self.assertRaises(AuthenticationError) as raised:
                 await transport.complete("writer", system_prompt="s", user_prompt="u")
 
-        self.assertEqual(str(raised.exception), "MiniRouter rejected the request")
+        self.assertEqual(str(raised.exception), "OpenRouter rejected the request")
 
     async def test_nonretryable_provider_rejections_have_typed_safe_errors(self):
         cases = (
@@ -272,7 +276,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
 
                 async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
                     with self.assertRaises(error_type) as raised:
-                        await MiniRouterTransport(settings(), client).complete(
+                        await OpenRouterTransport(settings(), client).complete(
                             "writer", system_prompt="s", user_prompt="u"
                         )
 
@@ -285,7 +289,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             with self.assertRaises(RateLimitError) as raised:
-                await MiniRouterTransport(settings(), client).complete(
+                await OpenRouterTransport(settings(), client).complete(
                     "writer", system_prompt="s", user_prompt="u"
                 )
 
@@ -299,7 +303,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             with self.assertRaises(ServiceUnavailableError) as raised:
-                await MiniRouterTransport(settings(), client).complete(
+                await OpenRouterTransport(settings(), client).complete(
                     "writer", system_prompt="s", user_prompt="u"
                 )
 
@@ -312,7 +316,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             with self.assertRaises(ProviderServerError) as raised:
-                await MiniRouterTransport(settings(), client).complete(
+                await OpenRouterTransport(settings(), client).complete(
                     "writer", system_prompt="s", user_prompt="u"
                 )
 
@@ -326,7 +330,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             with self.assertRaises(ClientRequestError) as raised:
-                await MiniRouterTransport(settings(), client).complete(
+                await OpenRouterTransport(settings(), client).complete(
                     "writer", system_prompt="s", user_prompt="u"
                 )
 
@@ -348,7 +352,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
 
                 async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
                     with self.assertRaises(ResponseError):
-                        await MiniRouterTransport(settings(), client).complete(
+                        await OpenRouterTransport(settings(), client).complete(
                             "writer", system_prompt="s", user_prompt="u"
                         )
 
@@ -358,7 +362,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
                 raise asyncio.CancelledError
 
         with self.assertRaises(asyncio.CancelledError):
-            await MiniRouterTransport(settings(), CancellingClient()).complete(
+            await OpenRouterTransport(settings(), CancellingClient()).complete(
                 "writer", system_prompt="s", user_prompt="u"
             )
 
@@ -368,14 +372,14 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             with self.assertRaises(TransportError) as raised:
-                await MiniRouterTransport(settings(), client).complete(
+                await OpenRouterTransport(settings(), client).complete(
                     "writer", system_prompt="s", user_prompt="sensitive prompt"
                 )
 
         self.assertTrue(raised.exception.remote_completion_possible)
         self.assertEqual(
             str(raised.exception),
-            "MiniRouter request failed; remote completion may have occurred",
+            "OpenRouter request failed; remote completion may have occurred",
         )
 
     async def test_raw_ssl_error_is_reported_as_ambiguous(self):
@@ -384,7 +388,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             with self.assertRaises(TransportError) as raised:
-                await MiniRouterTransport(settings(), client).complete(
+                await OpenRouterTransport(settings(), client).complete(
                     "writer", system_prompt="s", user_prompt="u"
                 )
 
@@ -396,7 +400,7 @@ class MiniRouterTransportTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             with self.assertRaises(ValueError):
-                await MiniRouterTransport(settings(), client).complete(
+                await OpenRouterTransport(settings(), client).complete(
                     "unknown", system_prompt="s", user_prompt="u"
                 )
 

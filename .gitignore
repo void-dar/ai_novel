@@ -13,3 +13,6 @@ coverage/
 
 # Database CA certificates (download per environment)
 certs/
+__pycache__/
+*.py[cod]
+test-chapters/

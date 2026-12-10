@@ -23,6 +23,7 @@ from ...models.main import (
     Story,
 )
 from ...services.chunker import chunk_text
+from ...services.compendium import is_locked
 
 
 class PublicationConflict(RuntimeError):
@@ -61,6 +62,8 @@ def _apply_entity_update(row: Any, updates: dict[str, Any], chapter: Chapter) ->
     superseded value is appended to `history` (never discarded) so the
     change is both applied and auditable.
     """
+    if is_locked(row):
+        return
     changed = {
         field: getattr(row, field)
         for field, value in updates.items()

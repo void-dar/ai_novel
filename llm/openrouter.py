@@ -1,4 +1,4 @@
-"""Centralized, privacy-conscious MiniRouter Chat Completions transport."""
+"""Centralized, privacy-conscious OpenRouter Chat Completions transport."""
 
 from __future__ import annotations
 
@@ -12,14 +12,15 @@ from typing import Any, Literal
 
 import httpx
 
-from ..config import Settings
+from ..config import CYDONIA, Settings
 
 logger = logging.getLogger(__name__)
 
 
-Role = Literal["writer", "brain", "analysis", "reranker", "proofreader"]
+Role = Literal["writer", "reviser", "brain", "analysis", "reranker", "proofreader"]
 _ROLE_MAX_TOKENS = {
     "writer": 24000,
+    "reviser": 24000,
     "brain": 131072,
     "analysis": 16384,
     "reranker": 8192,
@@ -27,23 +28,28 @@ _ROLE_MAX_TOKENS = {
 }
 _MAX_RETRY_AFTER_SECONDS = 86400
 
+# Roles whose replies are parsed as JSON. UnslopNemo does not advertise
+# response_format on OpenRouter, so JSON mode is only requested from Cydonia.
+_JSON_ROLES = frozenset({"brain", "analysis", "reranker", "proofreader"})
+_ROLE_TEMPERATURE = {"brain": 0.6, "analysis": 0.2, "reranker": 0.0, "proofreader": 0.2}
 
-class MiniRouterError(Exception):
+
+class OpenRouterError(Exception):
     """Base class for safe-to-display transport errors."""
 
     retryable = False
     remote_completion_possible = False
 
 
-class ConfigurationError(MiniRouterError):
-    """Local MiniRouter client configuration is invalid."""
+class ConfigurationError(OpenRouterError):
+    """Local OpenRouter client configuration is invalid."""
 
 
-class AuthenticationError(MiniRouterError):
-    """MiniRouter rejected the configured credentials or access."""
+class AuthenticationError(OpenRouterError):
+    """OpenRouter rejected the configured credentials or access."""
 
 
-class ClientRequestError(MiniRouterError):
+class ClientRequestError(OpenRouterError):
     """The request was rejected and should not be retried as-is."""
 
 
@@ -51,50 +57,50 @@ class ModelDeniedError(ClientRequestError):
     """The requested model is unavailable or access to it was denied."""
 
 
-class NoCreditsError(MiniRouterError):
+class NoCreditsError(OpenRouterError):
     """The provider account has no available credits."""
 
 
-class RateLimitError(MiniRouterError):
+class RateLimitError(OpenRouterError):
     """The provider rate limit was reached."""
 
     retryable = True
 
     def __init__(self, retry_after_seconds: float | None = None) -> None:
-        super().__init__("MiniRouter rate limit reached")
+        super().__init__("OpenRouter rate limit reached")
         self.retry_after_seconds = retry_after_seconds
 
 
-class ServiceUnavailableError(MiniRouterError):
-    """MiniRouter reported a retryable service outage."""
+class ServiceUnavailableError(OpenRouterError):
+    """OpenRouter reported a retryable service outage."""
 
     retryable = True
 
     def __init__(self, retry_after_seconds: float | None = None) -> None:
-        super().__init__("MiniRouter service temporarily unavailable")
+        super().__init__("OpenRouter service temporarily unavailable")
         self.retry_after_seconds = retry_after_seconds
 
 
-class ProviderServerError(MiniRouterError):
-    """MiniRouter returned a retryable server failure."""
+class ProviderServerError(OpenRouterError):
+    """OpenRouter returned a retryable server failure."""
 
     retryable = True
 
     def __init__(self, retry_after_seconds: float | None = None) -> None:
-        super().__init__("MiniRouter request failed temporarily")
+        super().__init__("OpenRouter request failed temporarily")
         self.retry_after_seconds = retry_after_seconds
 
 
-class TransportError(MiniRouterError):
+class TransportError(OpenRouterError):
     """A network failure left remote completion status ambiguous."""
 
     remote_completion_possible = True
 
     def __init__(self) -> None:
-        super().__init__("MiniRouter request failed; remote completion may have occurred")
+        super().__init__("OpenRouter request failed; remote completion may have occurred")
 
 
-class ResponseError(MiniRouterError):
+class ResponseError(OpenRouterError):
     """The provider response was not a valid Chat Completions response."""
 
 
@@ -115,24 +121,30 @@ class CompletionResult:
     metadata: CompletionMetadata
 
 
-class MiniRouterTransport:
+class OpenRouterTransport:
     """Send Chat Completions through an application-owned reusable client."""
 
     def __init__(self, settings: Settings, client: httpx.AsyncClient) -> None:
-        api_key = settings.MINIROUTER_API_KEY
+        api_key = settings.OPENROUTER_API_KEY
         if not isinstance(api_key, str) or not api_key.strip():
-            raise ConfigurationError("MiniRouter API key is not configured")
+            raise ConfigurationError("OpenRouter API key is not configured")
         self._api_key = api_key.strip()
-        self._endpoint = f"{settings.MINIROUTER_BASE_URL.rstrip('/')}/chat/completions"
+        self._endpoint = f"{settings.OPENROUTER_BASE_URL.rstrip('/')}/chat/completions"
         self._client = client
-        self._timeout = settings.MINIROUTER_REQUEST_TIMEOUT_SECONDS
-        self._default_max_tokens = settings.MINIROUTER_SECTION_MAX_OUTPUT_TOKENS
+        self._timeout = settings.OPENROUTER_REQUEST_TIMEOUT_SECONDS
+        self._default_max_tokens = settings.OPENROUTER_SECTION_MAX_OUTPUT_TOKENS
         self._models: dict[str, str] = {
-            "writer": settings.MINIROUTER_WRITER_MODEL,
-            "brain": settings.MINIROUTER_BRAIN_MODEL,
-            "analysis": settings.MINIROUTER_ANALYSIS_MODEL,
-            "reranker": settings.MINIROUTER_RERANKER_MODEL,
-            "proofreader": settings.MINIROUTER_PROOFREADER_MODEL,
+            "writer": settings.OPENROUTER_WRITER_MODEL,
+            "reviser": settings.OPENROUTER_REVISER_MODEL,
+            "brain": settings.OPENROUTER_BRAIN_MODEL,
+            "analysis": settings.OPENROUTER_ANALYSIS_MODEL,
+            "reranker": settings.OPENROUTER_RERANKER_MODEL,
+            "proofreader": settings.OPENROUTER_PROOFREADER_MODEL,
+        }
+        self._temperatures = {
+            **_ROLE_TEMPERATURE,
+            "writer": settings.OPENROUTER_WRITER_TEMPERATURE,
+            "reviser": settings.OPENROUTER_WRITER_TEMPERATURE,
         }
 
     async def complete(
@@ -146,7 +158,7 @@ class MiniRouterTransport:
         """Request one completion; retry policy belongs to the caller."""
         model = self._models.get(role)
         if model is None:
-            raise ValueError("Unsupported MiniRouter role")
+            raise ValueError("Unsupported OpenRouter role")
         if not isinstance(system_prompt, str) or not isinstance(user_prompt, str):
             raise TypeError("System and user prompts must be strings")
         token_limit = self._default_max_tokens if max_tokens is None else max_tokens
@@ -162,7 +174,13 @@ class MiniRouterTransport:
                 {"role": "user", "content": user_prompt},
             ],
             "max_tokens": token_limit,
+            "temperature": self._temperatures[role],
+            "provider": {"sort": "price", "allow_fallbacks": True},
         }
+        if role in ("writer", "reviser"):
+            payload["repetition_penalty"] = 1.05
+        if role in _JSON_ROLES and model == CYDONIA:
+            payload["response_format"] = {"type": "json_object"}
         try:
             response = await self._client.post(
                 self._endpoint,
@@ -176,11 +194,11 @@ class MiniRouterTransport:
             raise TransportError() from None
 
         if response.status_code == 401:
-            raise AuthenticationError("MiniRouter rejected the request")
+            raise AuthenticationError("OpenRouter rejected the request")
         if response.status_code == 403 or response.status_code == 404:
-            raise ModelDeniedError("MiniRouter model is unavailable")
+            raise ModelDeniedError("OpenRouter model is unavailable")
         if response.status_code == 402:
-            raise NoCreditsError("MiniRouter account has no available credits")
+            raise NoCreditsError("OpenRouter account has no available credits")
         if response.status_code == 429:
             raise RateLimitError(_retry_after_seconds(response.headers.get("Retry-After")))
         if response.status_code == 503:
@@ -192,11 +210,11 @@ class MiniRouterTransport:
             # so an otherwise-generic 4xx (e.g. an upstream content-policy
             # rejection) can be diagnosed without reproducing it.
             logger.warning(
-                "MiniRouter rejected request with status %s; body preview: %r",
+                "OpenRouter rejected request with status %s; body preview: %r",
                 response.status_code,
                 response.text[:500],
             )
-            raise ClientRequestError("MiniRouter rejected the request")
+            raise ClientRequestError("OpenRouter rejected the request")
         if 500 <= response.status_code < 600:
             raise ProviderServerError(
                 _retry_after_seconds(response.headers.get("Retry-After"))
@@ -209,7 +227,7 @@ class MiniRouterTransport:
             if not isinstance(text, str) or not text.strip():
                 raise TypeError
         except (ValueError, KeyError, IndexError, TypeError):
-            raise ResponseError("MiniRouter returned an invalid completion response") from None
+            raise ResponseError("OpenRouter returned an invalid completion response") from None
 
         usage = data.get("usage") if isinstance(data, dict) else None
         usage = usage if isinstance(usage, dict) else {}

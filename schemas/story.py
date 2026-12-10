@@ -40,11 +40,13 @@ class SpecificationData(BaseModel):
     dialogue_preferences: Optional[str] = None
     description_preferences: Optional[str] = None
     pacing: Optional[str] = None
-    target_chapter_words: Optional[StrictInt] = PydanticField(default=6000, gt=0, le=100_000)
+    target_chapter_words: Optional[StrictInt] = PydanticField(default=4000, gt=0, le=100_000)
     maturity: Optional[str] = None
     content_preferences: Optional[dict[str, Any]] = None
     world_requirements: Optional[str] = None
     character_requirements: Optional[str] = None
+    # Shown to the writer only, never the planner, so it shapes voice, not plot.
+    protagonist_example: Optional[str] = None
     progression_requirements: Optional[str] = None
     plot_requirements: Optional[str] = None
     structure_requirements: Optional[str] = None

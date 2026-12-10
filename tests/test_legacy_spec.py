@@ -81,7 +81,7 @@ async def another_function():
         self.assertIn("pov switches", data.pov.lower())
         self.assertIn("immersive", data.prose_preferences.lower())
         self.assertIn("opening", data.avoidances[0].lower())
-        self.assertEqual(data.target_chapter_words, 6000)
+        self.assertEqual(data.target_chapter_words, 4000)
         self.assertEqual(data.custom_instructions, "Write in English.")
         all_preferences = " ".join(
             str(value) for value in data.model_dump(mode="json").values()
@@ -154,7 +154,7 @@ async def another_function():
         self.assertIs(returned_specification, specification)
         self.assertEqual(
             specification.data,
-            {**original_data, "target_chapter_words": 6000},
+            {**original_data, "target_chapter_words": 4000},
         )
         self.assertEqual(specification.source, "user-maintained source")
         self.assertEqual(specification.provenance, original_provenance)

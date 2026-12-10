@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 OutputListItem = Annotated[str, Field(min_length=1, max_length=1000)]
@@ -97,6 +97,16 @@ class ChapterContract(BaseModel):
     sections: list[OutputListItem] = Field(min_length=1, max_length=20)
     continuity_constraints: list[OutputListItem] = Field(default_factory=list, max_length=30)
     changes_to_validate: list[OutputListItem] = Field(default_factory=list, max_length=30)
+    # Where each section starts and ends, and what the protagonist is after in it.
+    # Optional guidance: a malformed outline is dropped, never a failed chapter.
+    section_outlines: list[dict[str, Any]] = Field(default_factory=list)
+
+    @field_validator("section_outlines", mode="before")
+    @classmethod
+    def _keep_usable_outlines(cls, value: Any) -> list[dict[str, Any]]:
+        if not isinstance(value, list):
+            return []
+        return [item if isinstance(item, dict) else {} for item in value[:20]]
 
 
 class SectionArtifact(BaseModel):

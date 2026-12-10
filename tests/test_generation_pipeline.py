@@ -21,6 +21,9 @@ from ai_novel.services.generation.pipeline import (
     _parse_section_response,
     _revision_targets,
     _sanitize_banned_punctuation,
+    _strip_replayed,
+    _strip_copied_reference,
+    _strip_stray_section_delimiters,
     _strip_non_latin_script,
     _revision_hook_guidance,
     _sections_from_candidate,
@@ -28,6 +31,7 @@ from ai_novel.services.generation.pipeline import (
     _trim_oversized_section_text,
     run_generation_pipeline,
 )
+from ai_novel.services.generation.prompts import section_beats, section_outline
 from ai_novel.schemas.generation import ChapterAnalysis, ChapterContract, SectionArtifact
 
 
@@ -190,6 +194,44 @@ class GenerationPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("—", data["text"])
         self.assertNotIn("--", data["text"])
         self.assertEqual(data["text"], "He turned, and slipped. Then, with a grind, it gave.")
+
+    def test_paragraphs_copied_from_an_inspiration_book_are_removed(self):
+        excerpt = "Well, Katara, looks like it's just you and me, he said with a chuckle."
+        text = '"Well, Katara, looks like it\'s just you and me," he said.\n\nKaelen walked on.'
+        self.assertEqual(_strip_copied_reference(text, (excerpt,)), "Kaelen walked on.")
+        self.assertEqual(_strip_copied_reference(text, ()), text)
+
+    def test_beats_follow_the_section_headings_that_describe_them(self):
+        headings = ["Servant cleans storage rooms", "He discovers the forbidden text",
+                    "Lyra the elven cultivator confronts him", "He performs the ritual"]
+        beats = ["A servant cleans the storage rooms", "He discovers a sealed text", "He studies the text",
+                 "He meets Lyra, an elven cultivator", "Lyra becomes an ally", "He performs a forbidden ritual"]
+        split = [section_beats(beats, 4, order, headings) for order in range(4)]
+        self.assertEqual(split, [beats[0:1], beats[1:3], beats[3:5], beats[5:]])
+
+    def test_a_malformed_section_outline_is_ignored(self):
+        base = {"target_word_count": 100, "required_beats": ["a"], "sections": ["b"]}
+        self.assertEqual(ChapterContract(**base, section_outlines="nonsense").section_outlines, [])
+        outlines = ChapterContract(**base, section_outlines=[{"end": "she leaves"}, "x"]).section_outlines
+        self.assertEqual(section_outline(outlines, 0), {"end": "she leaves"})
+        self.assertEqual(section_outline(outlines, 1), {})
+
+    def test_a_replayed_paragraph_is_removed_even_when_slightly_reworded(self):
+        first = '"These runes will amplify your connection to the dark energies," Lyra explained, her voice soft.'
+        again = '"These runes will amplify your connection to dark energies," Lyra explained, her voice soft.'
+        fresh = "Kaelen walked down the long stair and did not look back at the tower behind him."
+        self.assertEqual(_strip_replayed(f"{again}\n\n{fresh}", [first]), fresh)
+
+    def test_echoed_json_escapes_become_plain_text(self):
+        echoed = 'She nodded.\\n\\n\\"Show me.\\"\\n\\nHe did.'
+        self.assertEqual(_strip_stray_section_delimiters(echoed), 'She nodded.\n\n"Show me."\n\nHe did.')
+        self.assertEqual(_strip_stray_section_delimiters('A path: C\\new.'), 'A path: C\\new.')
+
+    def test_sanitize_banned_punctuation_keeps_cut_off_speech_and_stutters(self):
+        self.assertEqual(
+            _sanitize_banned_punctuation('"I didn\'t mean to—" He stopped. "I—I know."'),
+            '"I didn\'t mean to..." He stopped. "I... I know."',
+        )
 
     def test_sanitize_banned_punctuation_handles_leading_and_trailing_dashes(self):
         self.assertEqual(_sanitize_banned_punctuation("—and so it began"), "and so it began")
@@ -639,7 +681,7 @@ class GenerationPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved[:3], ["plan", "contract", "sections"])
         self.assertIn("saved chapter target is 5 words", transport.plan_prompt or "")
         self.assertIn("target_word_count to exactly this value", transport.contract_prompt or "")
-        self.assertIn("no more than 4 sections", transport.contract_prompt or "")
+        self.assertIn("exactly 4 sections", transport.contract_prompt or "")
         self.assertEqual(result.contract.target_word_count, 5)
         self.assertEqual(saved_artifacts["contract"]["target_word_count"], 5)
         self.assertEqual(result.status, "published")
@@ -967,7 +1009,7 @@ class GenerationPipelineTests(unittest.IsolatedAsyncioTestCase):
                     "target_word_count": 6, "required_beats": ["a beat that never appears"],
                     "sections": ["Crossing"], "continuity_constraints": [],
                 })
-            if role == "writer" and "Revise only" in system_prompt:
+            if role == "reviser" and "Revise only" in system_prompt:
                 return _SectionResult(0, "Crossing", "word " * 20 + "done.")
             if role == "writer":
                 return _SectionResult(0, "Crossing", "word " * 20 + "done.")
@@ -995,7 +1037,7 @@ class GenerationPipelineTests(unittest.IsolatedAsyncioTestCase):
     async def test_revision_budget_above_two_is_not_silently_clamped_back_down(self):
         # Production incident: run_generation_pipeline hardcoded
         # `min(max(max_revisions_per_stage, 0), 2)` from before
-        # MINIROUTER_MAX_REVISIONS_PER_STAGE's default was raised from 2 to
+        # OPENROUTER_MAX_REVISIONS_PER_STAGE's default was raised from 2 to
         # 4, silently capping every job back down to 2 revision rounds no
         # matter what the caller (or config) actually requested.
         revise_attempts = 0
@@ -1012,7 +1054,7 @@ class GenerationPipelineTests(unittest.IsolatedAsyncioTestCase):
                     "target_word_count": 6, "required_beats": ["a beat that never appears"],
                     "sections": ["Crossing"], "continuity_constraints": [],
                 })
-            if role == "writer" and "Revise only" in system_prompt:
+            if role == "reviser" and "Revise only" in system_prompt:
                 revise_attempts += 1
                 return _SectionResult(0, "Crossing", "word " * 20 + "done.")
             if role == "writer":
@@ -1059,8 +1101,9 @@ class GenerationPipelineTests(unittest.IsolatedAsyncioTestCase):
                     "sections": ["First", "Second"],
                     "continuity_constraints": [],
                 })
-            if role == "writer" and "Revise only" in system_prompt:
-                payload = json.loads(user_prompt)
+            if role == "reviser" and "Revise only" in system_prompt:
+                payload = json.loads(user_prompt.split("<section_text_to_revise>")[0])
+                self.assertIn("<section_text_to_revise>", user_prompt)
                 order = payload["section"]["order"]
                 heading = payload["section"]["heading"]
                 revised_orders.append(order)
@@ -1129,7 +1172,7 @@ class GenerationPipelineTests(unittest.IsolatedAsyncioTestCase):
                     "sections": ["Crossing"],
                     "continuity_constraints": [],
                 })
-            if role == "writer" and "Revise only" in system_prompt:
+            if role == "reviser" and "Revise only" in system_prompt:
                 revision_calls += 1
                 return _SectionResult(0, "Crossing", oversized_text)
             if role == "writer":
@@ -1312,8 +1355,8 @@ class GenerationPipelineTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
-        self.assertEqual(result.contract.target_word_count, 6000)
-        self.assertEqual(saved_artifacts["contract"]["target_word_count"], 6000)
+        self.assertEqual(result.contract.target_word_count, 4000)
+        self.assertEqual(saved_artifacts["contract"]["target_word_count"], 4000)
         self.assertNotIn("brain", transport.roles)
 
     async def test_malformed_stage_output_raises_a_typed_safe_error(self):

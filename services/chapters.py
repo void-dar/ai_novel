@@ -6,6 +6,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ..models.main import (
+    Ability,
     Chapter,
     ChapterAppearance,
     ChapterChunk,
@@ -21,7 +22,8 @@ from .chunker import chunk_text
 # in services/generation/pipeline.py); every one of them carries an optional
 # story_id and is fed verbatim into every future prompt's <accepted_context>
 # (see _accepted_context in services/generation/prompts.py).
-_ENTITY_MODELS = (Character, Faction, Location, PowerSystem, Species)
+# Abilities first: they point at characters and power systems.
+_ENTITY_MODELS = (Ability, Character, Faction, Location, PowerSystem, Species)
 
 
 async def update_chapter(

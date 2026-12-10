@@ -30,10 +30,10 @@ class StorySchemaTests(unittest.TestCase):
         self.assertEqual(specification.data.title, "The requested novel title")
         self.assertIsNone(specification.data.genre)
 
-    def test_target_chapter_words_defaults_to_6000(self):
+    def test_target_chapter_words_defaults_to_4000(self):
         specification = NovelSpecificationCreate(data={"title": "A Novel"})
 
-        self.assertEqual(specification.data.target_chapter_words, 6000)
+        self.assertEqual(specification.data.target_chapter_words, 4000)
 
     def test_populated_specification_validates_positive_target_words(self):
         specification = NovelSpecificationCreate(

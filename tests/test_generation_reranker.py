@@ -1,4 +1,4 @@
-"""Mocked MiniRouter reranker behavior and safe fallback tests."""
+"""Mocked OpenRouter reranker behavior and safe fallback tests."""
 
 import asyncio
 import json
@@ -7,7 +7,7 @@ import unittest
 import httpx
 
 from ai_novel.config import Settings
-from ai_novel.llm.minirouter import MiniRouterTransport
+from ai_novel.llm.openrouter import OpenRouterTransport
 from ai_novel.services.generation.reranker import (
     MAX_RERANK_CANDIDATES,
     rerank_chunks,
@@ -15,7 +15,7 @@ from ai_novel.services.generation.reranker import (
 
 
 class GenerationRerankerTests(unittest.IsolatedAsyncioTestCase):
-    async def test_reranker_uses_gpt_oss_20b_and_only_accepts_candidate_ids(self):
+    async def test_reranker_uses_configured_model_and_only_accepts_candidate_ids(self):
         captured = {}
         candidates = [
             {"id": 10, "text": "recent candidate", "chapter_number": 5},
@@ -35,10 +35,10 @@ class GenerationRerankerTests(unittest.IsolatedAsyncioTestCase):
 
         settings = Settings(
             DATABASE_URL="postgresql+asyncpg://user:pass@localhost/db",
-            MINIROUTER_API_KEY="test-secret",
+            OPENROUTER_API_KEY="test-secret",
         )
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            transport = MiniRouterTransport(settings, client)
+            transport = OpenRouterTransport(settings, client)
             ordered = await rerank_chunks(
                 transport,
                 "Find memories relevant to the moonlit ruins.",
@@ -46,7 +46,7 @@ class GenerationRerankerTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(ordered, [20, 10])
-        self.assertEqual(captured["payload"]["model"], "openai/gpt-oss-20b")
+        self.assertEqual(captured["payload"]["model"], "thedrummer/cydonia-24b-v4.1")
         self.assertEqual(captured["payload"]["max_tokens"], 256)
         self.assertEqual(captured["payload"]["messages"][0]["role"], "system")
         self.assertNotIn("test-secret", repr(captured["payload"]))
@@ -72,10 +72,10 @@ class GenerationRerankerTests(unittest.IsolatedAsyncioTestCase):
 
                 settings = Settings(
                     DATABASE_URL="postgresql+asyncpg://user:pass@localhost/db",
-                    MINIROUTER_API_KEY="test-secret",
+                    OPENROUTER_API_KEY="test-secret",
                 )
                 async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-                    transport = MiniRouterTransport(settings, client)
+                    transport = OpenRouterTransport(settings, client)
                     result = await rerank_chunks(transport, "query", candidates)
                 self.assertIsNone(result)
 
@@ -111,14 +111,14 @@ class GenerationRerankerTests(unittest.IsolatedAsyncioTestCase):
 
         settings = Settings(
             DATABASE_URL="postgresql+asyncpg://user:pass@localhost/db",
-            MINIROUTER_API_KEY="test-secret",
+            OPENROUTER_API_KEY="test-secret",
         )
         candidates = [
             {"id": index + 1, "text": "x" * 5000, "chapter_number": index}
             for index in range(MAX_RERANK_CANDIDATES + 5)
         ]
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            transport = MiniRouterTransport(settings, client)
+            transport = OpenRouterTransport(settings, client)
             result = await rerank_chunks(transport, "q" * 5000, candidates)
 
         self.assertIsNone(result)
@@ -133,11 +133,11 @@ class GenerationRerankerTests(unittest.IsolatedAsyncioTestCase):
         class RecordingTransport:
             async def complete(self, *args, **kwargs):
                 events.append("request")
-                from ai_novel.llm.minirouter import CompletionResult, CompletionMetadata
+                from ai_novel.llm.openrouter import CompletionResult, CompletionMetadata
 
                 return CompletionResult(
                     '{"ranked_ids":[1]}',
-                    CompletionMetadata("openai/gpt-oss-20b", None, None, None, None, None),
+                    CompletionMetadata("thedrummer/cydonia-24b-v4.1", None, None, None, None, None),
                 )
 
         async def account_call():

@@ -11,9 +11,9 @@ from ai_novel.services.generation.runner import ROLE_COUNTERS, GenerationRunner
 
 
 class GenerationRecoveryTests(unittest.IsolatedAsyncioTestCase):
-    def test_all_provider_roles_are_budgeted_including_gpt_oss_reranker(self):
+    def test_all_provider_roles_are_budgeted_including_the_reranker(self):
         self.assertEqual(
-            set(ROLE_COUNTERS), {"writer", "brain", "analysis", "reranker", "proofreader"}
+            set(ROLE_COUNTERS), {"writer", "reviser", "brain", "analysis", "reranker", "proofreader"}
         )
 
     def test_completed_response_marker_prevents_silent_recovery_retry(self):

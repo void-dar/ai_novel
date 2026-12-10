@@ -11,8 +11,8 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ...config import Settings
-from ...llm.minirouter import (
-    MiniRouterError,
+from ...llm.openrouter import (
+    OpenRouterError,
     ProviderServerError,
     RateLimitError,
     ServiceUnavailableError,
@@ -20,7 +20,8 @@ from ...llm.minirouter import (
 )
 from ...models.main import ChapterDraft, GenerationJob
 from .context import build_story_context
-from .pipeline import run_generation_pipeline
+from .pipeline import run_generation_pipeline, sections_for_target
+from .prompts import resolve_target_word_count
 from .publication import publish_draft
 
 
@@ -28,14 +29,16 @@ logger = logging.getLogger(__name__)
 
 
 ROLE_COUNTERS = {
-    "writer": ("writer_call_count", "MINIROUTER_WRITER_MAX_CALLS"),
-    "brain": ("brain_call_count", "MINIROUTER_BRAIN_MAX_CALLS"),
-    "analysis": ("analysis_call_count", "MINIROUTER_ANALYSIS_MAX_CALLS"),
-    "reranker": ("reranker_call_count", "MINIROUTER_RERANKER_MAX_CALLS"),
+    "writer": ("writer_call_count", "OPENROUTER_WRITER_MAX_CALLS"),
+    # Corrections are prose calls too and share the writer budget.
+    "reviser": ("writer_call_count", "OPENROUTER_WRITER_MAX_CALLS"),
+    "brain": ("brain_call_count", "OPENROUTER_BRAIN_MAX_CALLS"),
+    "analysis": ("analysis_call_count", "OPENROUTER_ANALYSIS_MAX_CALLS"),
+    "reranker": ("reranker_call_count", "OPENROUTER_RERANKER_MAX_CALLS"),
     # Proofreading is a lightweight, best-effort text-analysis pass; it shares
     # the analysis role's durable counter/budget rather than adding a new
     # persisted column and migration for one extra optional call per chapter.
-    "proofreader": ("analysis_call_count", "MINIROUTER_ANALYSIS_MAX_CALLS"),
+    "proofreader": ("analysis_call_count", "OPENROUTER_ANALYSIS_MAX_CALLS"),
 }
 
 
@@ -120,12 +123,16 @@ class GenerationRunner:
                 context,
                 invoke=lambda role, **kwargs: self._invoke(job_id, role, **kwargs),
                 persist=lambda stage, value: self._persist_artifact(job_id, stage, value),
-                max_sections=self._settings.MINIROUTER_MAX_SECTIONS,
-                section_target_words=self._settings.MINIROUTER_SECTION_TARGET_WORDS,
-                writer_output_tokens=self._settings.MINIROUTER_SECTION_MAX_OUTPUT_TOKENS,
+                max_sections=sections_for_target(
+                    resolve_target_word_count(context), self._settings.OPENROUTER_MAX_SECTIONS
+                ),
+                section_target_words=self._settings.OPENROUTER_SECTION_TARGET_WORDS,
+                writer_output_tokens=self._settings.OPENROUTER_SECTION_MAX_OUTPUT_TOKENS,
                 steering=claimed.steering,
-                max_revisions_per_stage=self._settings.MINIROUTER_MAX_REVISIONS_PER_STAGE,
+                max_revisions_per_stage=self._settings.OPENROUTER_MAX_REVISIONS_PER_STAGE,
                 resume_artifacts=claimed.stage_progress or {},
+                proofread=self._settings.OPENROUTER_PROOFREAD,
+                summarize=False,
             )
             await self._check_remaining_budget(job_id)
             draft = await self._save_draft(job_id, result)
@@ -137,6 +144,7 @@ class GenerationRunner:
                 raise JobBudgetExceeded("draft_missing", "The validated draft could not be saved.")
             else:
                 await self._finish(job_id, "warning_review")
+                await self._retry_from_scratch(job_id)
         except asyncio.CancelledError:
             await self._finish_cancelled(job_id)
             raise
@@ -149,6 +157,42 @@ class GenerationRunner:
             category, message = _safe_error(exc)
             await self._finish_with_draft(job_id, category, message)
             await self._retry_after_transient_failure(job_id, category)
+            if category == "generation_failed":
+                await self._retry_from_scratch(job_id)
+
+    async def _retry_from_scratch(self, job_id: int) -> None:
+        """Regenerate a chapter that failed its checks so nobody has to fix it."""
+        try:
+            async with self._session_factory() as session:
+                job = await session.get(GenerationJob, job_id)
+                if job is None:
+                    return
+                progress = job.stage_progress or {}
+                used = progress.get("auto_retry_count", 0)
+                if not isinstance(used, int) or used >= self._settings.OPENROUTER_AUTO_RETRY:
+                    return
+                story_id, steering = job.story_id, job.steering
+            from .jobs import start_job
+
+            async with self._session_factory() as session:
+                next_job = await start_job(
+                    session, story_id, steering,
+                    chain_remaining=progress.get("chain_remaining", 0),
+                    use_style_reference=bool(progress.get("use_style_reference")),
+                    reference_book_id=progress.get("reference_book_id"),
+                    discard_previous_attempt=True,
+                )
+            async with self._session_factory() as session:
+                async with session.begin():
+                    fresh = await session.get(GenerationJob, next_job.id, with_for_update=True)
+                    if fresh is not None:
+                        fresh.stage_progress = {**(fresh.stage_progress or {}), "auto_retry_count": used + 1}
+                        session.add(fresh)
+            await self.enqueue(next_job.id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Automatic retry after job %s failed to start", job_id)
 
     async def _continue_chain(self, job_id: int) -> None:
         """Auto-start the next chapter in an unattended multi-chapter run.
@@ -297,7 +341,7 @@ class GenerationRunner:
             steering=job.steering,
         )
         response = await self._invoke(
-            job.id, "analysis", system_prompt=prompt.system, user_prompt=prompt.user, max_tokens=16_384
+            job.id, "analysis", system_prompt=prompt.system, user_prompt=prompt.user, max_tokens=8_000
         )
         try:
             analysis = ChapterAnalysis.model_validate(
@@ -388,7 +432,11 @@ class GenerationRunner:
             return await build_story_context(
                 session,
                 story_id,
-                reranker=_JobBudgetedTransport(self, job_id) if allow_reranking else None,
+                reranker=(
+                    _JobBudgetedTransport(self, job_id)
+                    if allow_reranking and self._settings.OPENROUTER_RERANKER_MAX_CALLS > 0
+                    else None
+                ),
                 retrieval_query=retrieval_query,
                 include_style_reference=use_style_reference,
                 reference_book_id=reference_book_id,
@@ -435,24 +483,24 @@ class GenerationRunner:
             try:
                 timeout = min(
                     remaining_seconds,
-                    float(self._settings.MINIROUTER_REQUEST_TIMEOUT_SECONDS),
+                    float(self._settings.OPENROUTER_REQUEST_TIMEOUT_SECONDS),
                 )
                 async with asyncio.timeout(timeout):
                     response = await self._transport.complete(role, **kwargs)
                 await self._mark_response_received(job_id, getattr(response.metadata, "cost_usd", None))
                 return response
             except TimeoutError:
-                if retry_used or self._settings.MINIROUTER_AMBIGUOUS_RETRY_MAX < 1:
+                if role == "reranker" or retry_used or self._settings.OPENROUTER_AMBIGUOUS_RETRY_MAX < 1:
                     raise TransportError() from None
                 retry_used = True
                 await self._record_ambiguous_retry(job_id, role)
             except TransportError:
-                if retry_used or self._settings.MINIROUTER_AMBIGUOUS_RETRY_MAX < 1:
+                if role == "reranker" or retry_used or self._settings.OPENROUTER_AMBIGUOUS_RETRY_MAX < 1:
                     raise
                 retry_used = True
                 await self._record_ambiguous_retry(job_id, role)
             except (RateLimitError, ServiceUnavailableError, ProviderServerError) as exc:
-                if transient_retry_used:
+                if role == "reranker" or transient_retry_used:
                     raise
                 delay = exc.retry_after_seconds
                 if delay is None:
@@ -467,7 +515,7 @@ class GenerationRunner:
                     ) from None
                 transient_retry_used = True
                 await asyncio.sleep(delay)
-            except MiniRouterError:
+            except OpenRouterError:
                 raise
 
     async def _reserve_call(self, job_id: int, role: str) -> float:
@@ -487,12 +535,12 @@ class GenerationRunner:
                     if started.tzinfo is None:
                         started = started.replace(tzinfo=timezone.utc)
                     elapsed = (now - started).total_seconds()
-                    if elapsed >= self._settings.MINIROUTER_JOB_TIMEOUT_MINUTES * 60:
+                    if elapsed >= self._settings.OPENROUTER_JOB_TIMEOUT_MINUTES * 60:
                         raise JobBudgetExceeded("runtime_exhausted", "The generation runtime limit was reached.")
                 else:
                     elapsed = 0.0
                 role_limit = getattr(self._settings, role_limit_name)
-                if job.provider_call_count >= self._settings.MINIROUTER_MAX_CALLS:
+                if job.provider_call_count >= self._settings.OPENROUTER_MAX_CALLS:
                     raise JobBudgetExceeded("call_budget_exhausted", "The provider call limit was reached.")
                 if getattr(job, counter) >= role_limit:
                     raise JobBudgetExceeded("role_budget_exhausted", f"The {role} call limit was reached.")
@@ -502,7 +550,7 @@ class GenerationRunner:
                     **(job.stage_progress or {}),
                     "durable_budget": {
                         "provider_call_count": job.provider_call_count,
-                        "max_calls": self._settings.MINIROUTER_MAX_CALLS,
+                        "max_calls": self._settings.OPENROUTER_MAX_CALLS,
                         "writer_call_count": job.writer_call_count,
                         "brain_call_count": job.brain_call_count,
                         "analysis_call_count": job.analysis_call_count,
@@ -526,7 +574,7 @@ class GenerationRunner:
                     },
                 }
                 session.add(job)
-                return max(0.001, self._settings.MINIROUTER_JOB_TIMEOUT_MINUTES * 60 - elapsed)
+                return max(0.001, self._settings.OPENROUTER_JOB_TIMEOUT_MINUTES * 60 - elapsed)
 
     async def _check_remaining_budget(self, job_id: int) -> float:
         async with self._session_factory() as session:
@@ -536,12 +584,12 @@ class GenerationRunner:
         if job.status != "running" or job.cancellation_requested:
             raise JobBudgetExceeded("cancelled", "The generation job is no longer running.")
         if job.started_at is None:
-            return self._settings.MINIROUTER_JOB_TIMEOUT_MINUTES * 60.0
+            return self._settings.OPENROUTER_JOB_TIMEOUT_MINUTES * 60.0
         started = job.started_at
         if started.tzinfo is None:
             started = started.replace(tzinfo=timezone.utc)
         remaining = (
-            self._settings.MINIROUTER_JOB_TIMEOUT_MINUTES * 60.0
+            self._settings.OPENROUTER_JOB_TIMEOUT_MINUTES * 60.0
             - (datetime.now(timezone.utc) - started).total_seconds()
         )
         if remaining <= 0:
@@ -760,7 +808,7 @@ class GenerationRunner:
                 flight = dict(metadata.get("in_flight") or {})
                 if flight and (
                     flight.get("response_received")
-                    or flight.get("ambiguous_retries", 0) >= self._settings.MINIROUTER_AMBIGUOUS_RETRY_MAX
+                    or flight.get("ambiguous_retries", 0) >= self._settings.OPENROUTER_AMBIGUOUS_RETRY_MAX
                 ):
                     job.status = "warning_review" if draft is not None else "failed"
                     job.error_category = "ambiguous_retry_exhausted"
@@ -805,7 +853,7 @@ def _safe_error(exc: Exception) -> tuple[str, str]:
 
 
 class _JobBudgetedTransport:
-    """Route GPT-OSS reranking through the exact durable job budget path."""
+    """Route reranking through the exact durable job budget path."""
 
     def __init__(self, runner: GenerationRunner, job_id: int) -> None:
         self._runner = runner

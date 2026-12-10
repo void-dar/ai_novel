@@ -1,0 +1,34 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: novel
+      POSTGRES_PASSWORD: novel
+      POSTGRES_DB: novel
+    volumes:
+      - novel-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U novel -d novel"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      # Novels to imitate in style: drop .epub files here and restart.
+      - ./epub-data:/app/ai_novel/epub-data:ro
+    environment:
+      DATABASE_URL: postgresql+asyncpg://novel:novel@db:5432/novel
+    # Localhost only: the app has no login, and anyone who reaches it can spend your credits.
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  novel-db:

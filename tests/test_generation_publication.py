@@ -36,7 +36,7 @@ class GenerationPublicationTests(unittest.TestCase):
         self.assertIn("Character(\n                        story_id=job.story_id", self.source)
 
     def test_no_external_provider_or_embedding_call_inside_publication(self):
-        self.assertNotIn("MiniRouter", self.source)
+        self.assertNotIn("OpenRouter", self.source)
         self.assertNotIn("generate_embedding", self.source)
         self.assertNotIn("SentenceTransformer", self.source)
 

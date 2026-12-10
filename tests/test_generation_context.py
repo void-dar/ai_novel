@@ -169,7 +169,7 @@ class GenerationContextTests(unittest.TestCase):
 
         bundle = asyncio.run(build_story_context(session, 1, text_budget=3))
 
-        self.assertEqual([(chapter.number, chapter.text) for chapter in bundle.chapters], [(2, "new")])
+        self.assertEqual([(chapter.number, chapter.text) for chapter in bundle.chapters], [(2, "est")])
         self.assertEqual(
             [(source.source_type, source.source_id) for source in bundle.sources],
             [("specification", 1), ("chapter", 2)],
@@ -430,7 +430,7 @@ class GenerationContextTests(unittest.TestCase):
         # selection, reusing the same style excerpt(s) for 40 of a
         # 50-chapter run. Each chunk here is larger than the excerpt text
         # budget, so exactly one full chunk survives per call and its
-        # identity reveals which rotation offset was actually used.
+        # first excerpt's identity reveals which rotation offset was actually used.
         oversized = "x" * 7_000
         session = _FakeSession(
             {
@@ -452,7 +452,6 @@ class GenerationContextTests(unittest.TestCase):
             build_story_context(session, 1, include_style_reference=True)
         )
 
-        self.assertEqual(len(bundle.style_excerpts), 1)
         # 12 accepted chapters -> rotation=12 -> offset 12 % 3 == 0 -> chunk zero.
         # The pre-fix behavior would have frozen rotation at 10 (the cap),
         # selecting chunk one (10 % 3 == 1) for this same 12-chapter story.

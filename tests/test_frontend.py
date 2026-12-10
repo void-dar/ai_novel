@@ -23,7 +23,7 @@ class FrontendRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["content-type"].split(";")[0], "text/html")
-        self.assertEqual(response.text, FRONTEND_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(response.content, FRONTEND_PATH.read_bytes())
 
 
 class FrontendMarkupTests(unittest.TestCase):

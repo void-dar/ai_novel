@@ -12,12 +12,12 @@ class GenerationJobBudgetTests(unittest.TestCase):
     def test_reranker_has_its_own_durable_job_counter_and_configured_ceiling(self):
         self.assertEqual(
             ROLE_COUNTERS["reranker"],
-            ("reranker_call_count", "MINIROUTER_RERANKER_MAX_CALLS"),
+            ("reranker_call_count", "OPENROUTER_RERANKER_MAX_CALLS"),
         )
 
     def test_reranker_is_charged_through_shared_durable_reservation(self):
         runner_source = (Path(__file__).parents[1] / "services" / "generation" / "runner.py").read_text()
-        self.assertIn('"reranker": ("reranker_call_count", "MINIROUTER_RERANKER_MAX_CALLS")', runner_source)
+        self.assertIn('"reranker": ("reranker_call_count", "OPENROUTER_RERANKER_MAX_CALLS")', runner_source)
         self.assertIn("return await self._runner._invoke(self._job_id, role, **kwargs)", runner_source)
         self.assertIn("remaining_seconds = await self._reserve_call(job_id, role)", runner_source)
 

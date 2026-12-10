@@ -77,14 +77,14 @@ class GenerationPromptTests(unittest.TestCase):
         self.assertIn("do not substitute a different storyline", contract.user)
         self.assertIn("resume or resolve an earlier chapter's unfinished scene", contract.user)
 
-    def test_plan_and_contract_prompts_default_missing_or_null_target_to_6000(self):
+    def test_plan_and_contract_prompts_default_missing_or_null_target_to_4000(self):
         for specification in ({"title": "Novel A"}, {"target_chapter_words": None}):
             with self.subTest(specification=specification):
                 context = replace(_context(), specification=specification)
                 plan = build_plan_prompt(context)
                 contract = build_contract_prompt(context, {"title": "Return"})
 
-                self.assertIn("saved chapter target is 6000 words", plan.user)
+                self.assertIn("saved chapter target is 4000 words", plan.user)
                 self.assertIn("target_word_count to exactly this value", contract.user)
 
     def test_contract_prompt_includes_configured_maximum_section_count(self):
@@ -92,7 +92,7 @@ class GenerationPromptTests(unittest.TestCase):
             _context(), {"title": "Return"}, max_sections=8
         )
 
-        self.assertIn("no more than 8 sections", contract.user)
+        self.assertIn("exactly 8 sections", contract.user)
 
     def test_plan_and_contract_prompts_reject_invalid_saved_targets(self):
         for target in (True, 0, "6000"):
@@ -137,7 +137,7 @@ class GenerationPromptTests(unittest.TestCase):
         # read as permission to approach it -- sections consistently landed
         # 40-75% over target. A concrete numeric hard ceiling (1.2x target)
         # replaced the vague qualifier.
-        self.assertIn("1020 words is the actual hard ceiling", prompt.system + prompt.user)
+        self.assertIn("and no more than 1020", prompt.system + prompt.user)
 
     def test_writer_prompt_forbids_ending_hooks_on_non_final_sections(self):
         # Production incident (job 86): a small writer model repeatedly
@@ -520,6 +520,10 @@ class GenerationPromptTests(unittest.TestCase):
         for prompt in prompts:
             with self.subTest(role=prompt.role):
                 self.assertLessEqual(len(prompt.user), MAX_USER_PROMPT_CHARS)
+                if prompt.role == "writer":
+                    # The writer gets a compact brief, never the full history.
+                    self.assertNotIn("<accepted_context>", prompt.user)
+                    continue
                 self.assertEqual(prompt.user.count("<accepted_context>"), 1)
                 self.assertEqual(prompt.user.count("</accepted_context>"), 1)
                 accepted_json = prompt.user.split("<accepted_context>\n", 1)[1].split(

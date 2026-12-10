@@ -2,12 +2,41 @@
 
 from __future__ import annotations
 
+import logging
+from pathlib import Path
+
 from sqlalchemy import func, or_
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ..models.main import ReferenceBook, ReferenceChunk, Story
 from .epub_ingest import parse_epub
+
+logger = logging.getLogger(__name__)
+
+BOOK_FOLDER = Path(__file__).resolve().parents[1] / "epub-data"
+
+
+async def sync_book_folder(session_factory, folder: Path = BOOK_FOLDER) -> int:
+    """Load every epub in ``folder`` that is not in the library yet."""
+    files = sorted(folder.glob("*.epub")) if folder.is_dir() else []
+    if not files:
+        return 0
+    async with session_factory() as session:
+        result = await session.exec(select(ReferenceBook.source_filename))
+        known = set(result.all())
+    added = 0
+    for path in files:
+        if path.name in known:
+            continue
+        # One unreadable book must not stop the app or the other books.
+        try:
+            async with session_factory() as session:
+                await ingest_epub(session, data=path.read_bytes(), filename=path.name)
+            added += 1
+        except Exception:
+            logger.exception("Could not load reference book %s", path.name)
+    return added
 
 
 async def ingest_epub(

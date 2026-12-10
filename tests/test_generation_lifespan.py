@@ -24,8 +24,8 @@ class GenerationLifespanTests(unittest.TestCase):
         self.assertIn("await engine.dispose()", self.source)
 
     def test_missing_provider_configuration_is_deferred_to_safe_job_failure(self):
-        self.assertIn("if settings.MINIROUTER_API_KEY", self.source)
-        self.assertIn('raise ConfigurationError("MiniRouter API key is not configured")', self.source)
+        self.assertIn("if settings.OPENROUTER_API_KEY", self.source)
+        self.assertIn('raise ConfigurationError("OpenRouter API key is not configured")', self.source)
 
 
 if __name__ == "__main__":

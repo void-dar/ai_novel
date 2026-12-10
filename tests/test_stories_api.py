@@ -160,7 +160,7 @@ class StoriesApiTests(unittest.TestCase):
         spec_response = self.client.get(f"/stories/{story_id}/specification")
         self.assertEqual(spec_response.status_code, 200)
         self.assertEqual(spec_response.json()["schema_version"], 3)
-        self.assertEqual(spec_response.json()["data"]["target_chapter_words"], 6000)
+        self.assertEqual(spec_response.json()["data"]["target_chapter_words"], 4000)
         self.assertEqual(
             set(self.session.rows[NovelSpecification][0].data),
             {"title", "custom_rule", "target_chapter_words"},
@@ -209,13 +209,13 @@ class StoriesApiTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["data"]["target_chapter_words"], 6000)
+        self.assertEqual(response.json()["data"]["target_chapter_words"], 4000)
         self.assertEqual(
             self.session.rows[NovelSpecification][0].data,
             {
                 "title": "Replacement",
                 "custom_rule": "keep me",
-                "target_chapter_words": 6000,
+                "target_chapter_words": 4000,
             },
         )
 
