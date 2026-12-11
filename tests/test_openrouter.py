@@ -131,19 +131,20 @@ class OpenRouterTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             captured["payload"],
             {
-                "model": "thedrummer/cydonia-24b-v4.1",
+                "model": "deepseek/deepseek-v4.1-flash-1017",
+                "reasoning": {"enabled": False},
                 "messages": [
                     {"role": "system", "content": "system"},
                     {"role": "user", "content": "user"},
                 ],
                 "max_tokens": 77,
                 "temperature": 0.6,
-                "provider": {"sort": "price", "allow_fallbacks": True},
+                "provider": {"sort": "price", "allow_fallbacks": True, "require_parameters": True},
                 "response_format": {"type": "json_object"},
             },
         )
         self.assertEqual(result.text, "hello")
-        self.assertEqual(result.metadata.model, "thedrummer/cydonia-24b-v4.1")
+        self.assertEqual(result.metadata.model, "deepseek/deepseek-v4.1-flash-1017")
         self.assertEqual(result.metadata.request_id, "req_123-safe")
         self.assertEqual(result.metadata.prompt_tokens, 3)
         self.assertEqual(result.metadata.completion_tokens, 2)
@@ -184,7 +185,7 @@ class OpenRouterTransportTests(unittest.IsolatedAsyncioTestCase):
                 "reranker", system_prompt="s", user_prompt="u", max_tokens=256
             )
 
-        self.assertEqual(captured["model"], "thedrummer/cydonia-24b-v4.1")
+        self.assertEqual(captured["model"], "deepseek/deepseek-v4.1-flash-1017")
         self.assertEqual(captured["max_tokens"], 256)
 
     async def test_role_output_caps_allow_the_exact_model_limit(self):

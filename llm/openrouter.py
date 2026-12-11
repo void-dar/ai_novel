@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 import httpx
 
-from ..config import CYDONIA, Settings
+from ..config import CYDONIA, DEEPSEEK, Settings
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ _ROLE_MAX_TOKENS = {
 _MAX_RETRY_AFTER_SECONDS = 86400
 
 # Roles whose replies are parsed as JSON. UnslopNemo does not advertise
-# response_format on OpenRouter, so JSON mode is only requested from Cydonia.
+# response_format on OpenRouter, so JSON mode is never requested from it.
 _JSON_ROLES = frozenset({"brain", "analysis", "reranker", "proofreader"})
 _ROLE_TEMPERATURE = {"brain": 0.6, "analysis": 0.2, "reranker": 0.0, "proofreader": 0.2}
 
@@ -179,8 +179,14 @@ class OpenRouterTransport:
         }
         if role in ("writer", "reviser"):
             payload["repetition_penalty"] = 1.05
-        if role in _JSON_ROLES and model == CYDONIA:
+        if model == DEEPSEEK:
+            # Hidden reasoning is billed as output and is not needed here.
+            payload["reasoning"] = {"enabled": False}
+        if role in _JSON_ROLES and model in (CYDONIA, DEEPSEEK):
             payload["response_format"] = {"type": "json_object"}
+            if model == DEEPSEEK:
+                # Many hosts serve it; skip those that would ignore JSON mode.
+                payload["provider"]["require_parameters"] = True
         try:
             response = await self._client.post(
                 self._endpoint,

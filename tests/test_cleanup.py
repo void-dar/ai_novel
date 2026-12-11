@@ -1,6 +1,6 @@
 import unittest
 
-from ai_novel.services.generation.pipeline import _strip_closers, _strip_copied_notes
+from ai_novel.services.generation.pipeline import _strip_closers, _strip_copied_notes, _wrong_tense
 
 
 class CleanupTests(unittest.TestCase):
@@ -18,3 +18,14 @@ class CleanupTests(unittest.TestCase):
 
     def test_a_single_paragraph_is_never_emptied(self):
         self.assertEqual(_strip_closers("The road ahead was long."), "The road ahead was long.")
+
+    def test_present_tense_section_is_spotted(self):
+        present = "He grips the book. He steps out. He asks a question. He smiles. He waits. She draws her sword."
+        past = "He gripped the book. He stepped out. He asked a question. He smiled. He waited."
+        self.assertTrue(_wrong_tense(present, None))
+        self.assertFalse(_wrong_tense(past, "past"))
+        self.assertFalse(_wrong_tense(present, "present"))
+
+    def test_fear_the_name_closer_is_dropped(self):
+        text = "He walked on.\n\nSoon, everyone would learn to fear the name Kaelen."
+        self.assertEqual(_strip_closers(text), "He walked on.")

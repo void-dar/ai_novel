@@ -46,7 +46,7 @@ class GenerationRerankerTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(ordered, [20, 10])
-        self.assertEqual(captured["payload"]["model"], "thedrummer/cydonia-24b-v4.1")
+        self.assertEqual(captured["payload"]["model"], "deepseek/deepseek-v4.1-flash-1017")
         self.assertEqual(captured["payload"]["max_tokens"], 256)
         self.assertEqual(captured["payload"]["messages"][0]["role"], "system")
         self.assertNotIn("test-secret", repr(captured["payload"]))

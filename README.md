@@ -25,12 +25,12 @@ Put `.epub` files in `epub-data/` and run `docker compose restart app`, or uploa
 
 ## Models
 
-Only these two OpenRouter models are accepted:
+DeepSeek does everything by default; Cydonia and UnslopNemo can be set per role in `.env`:
 
 | Stage | Model |
 | --- | --- |
-| Plan, chapter contract, checks, summaries, reranking | `thedrummer/cydonia-24b-v4.1` |
-| Chapter prose, revisions, passage rewrites | `thedrummer/unslopnemo-12b` |
+| All stages (default) | `deepseek/deepseek-v4.1-flash-1017` |
+| Also allowed | `thedrummer/cydonia-24b-v4.1`, `thedrummer/unslopnemo-12b` |
 
 The writer gets a small brief (this section's beats, the characters and places it names, the
 last few paragraphs) instead of the whole story history. Fill in POV and Tense in the story

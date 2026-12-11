@@ -8,9 +8,10 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ..db.main import get_db
-from ..models.main import Chapter
+from ..models.main import Chapter, Character
 from ..services.compendium import delete_entry, list_entries, save_entry
 from ..services.export import export_filename, to_epub, to_markdown
+from ..services.generation.relationships import describe
 from ..services.prose_check import check_prose
 from ..services.stories import get_story
 
@@ -60,6 +61,20 @@ async def _save(session, story_id, kind, payload, entry_id=None):
 async def compendium(story_id: int, session: AsyncSession = Depends(get_db)):
     await _require_story(session, story_id)
     return await list_entries(session, story_id)
+
+
+@router.get("/stories/{story_id}/relationships")
+async def relationships(story_id: int, session: AsyncSession = Depends(get_db)):
+    """The relationship index as of the latest chapter."""
+    await _require_story(session, story_id)
+    result = await session.exec(
+        select(Chapter).where(Chapter.story_id == story_id).order_by(Chapter.number.desc()).limit(1)
+    )
+    latest = result.first()
+    if latest is None:
+        return []
+    cast = await session.exec(select(Character.name, Character.age).where(Character.story_id == story_id))
+    return describe(latest.relationships, dict(cast.all()))
 
 
 @router.post("/stories/{story_id}/compendium/{kind}", status_code=201)

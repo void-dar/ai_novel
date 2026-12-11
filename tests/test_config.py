@@ -107,18 +107,18 @@ class SettingsTests(unittest.TestCase):
             settings = Settings.from_env()
 
         self.assertEqual(settings.OPENROUTER_BASE_URL, "https://openrouter.ai/api/v1")
-        self.assertEqual(settings.OPENROUTER_WRITER_MODEL, "thedrummer/unslopnemo-12b")
-        self.assertEqual(settings.OPENROUTER_ANALYSIS_MODEL, "thedrummer/cydonia-24b-v4.1")
-        self.assertEqual(settings.OPENROUTER_BRAIN_MODEL, "thedrummer/cydonia-24b-v4.1")
-        self.assertEqual(settings.OPENROUTER_RERANKER_MODEL, "thedrummer/cydonia-24b-v4.1")
-        self.assertEqual(settings.OPENROUTER_PROOFREADER_MODEL, "thedrummer/cydonia-24b-v4.1")
+        self.assertEqual(settings.OPENROUTER_WRITER_MODEL, "deepseek/deepseek-v4.1-flash-1017")
+        self.assertEqual(settings.OPENROUTER_ANALYSIS_MODEL, "deepseek/deepseek-v4.1-flash-1017")
+        self.assertEqual(settings.OPENROUTER_BRAIN_MODEL, "deepseek/deepseek-v4.1-flash-1017")
+        self.assertEqual(settings.OPENROUTER_RERANKER_MODEL, "deepseek/deepseek-v4.1-flash-1017")
+        self.assertEqual(settings.OPENROUTER_PROOFREADER_MODEL, "deepseek/deepseek-v4.1-flash-1017")
 
     def test_openrouter_operational_defaults_are_bounded(self):
         with patch.dict(os.environ, {"DATABASE_URL": self.DATABASE_URL}, clear=True):
             settings = Settings.from_env()
 
         self.assertEqual(settings.OPENROUTER_JOB_TIMEOUT_MINUTES, 60)
-        self.assertEqual(settings.OPENROUTER_MAX_CALLS, 44)
+        self.assertEqual(settings.OPENROUTER_MAX_CALLS, 49)
         self.assertEqual(settings.OPENROUTER_MAX_REVISIONS_PER_STAGE, 2)
         self.assertEqual(settings.OPENROUTER_AMBIGUOUS_RETRY_MAX, 1)
         self.assertEqual(settings.OPENROUTER_MAX_SECTIONS, 6)

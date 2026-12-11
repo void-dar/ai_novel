@@ -33,6 +33,7 @@ MAX_ENTITIES_PER_TYPE = 50
 MAX_APPEARANCES = 200
 MAX_CHUNKS = 100
 DEFAULT_TEXT_BUDGET = 24_000
+FULL_CHAPTERS = 5
 SPECIFICATION_MAX_CHARS = 8_000
 ENTITY_FIELD_MAX_CHARS = 500
 ENTITY_TEXT_BUDGET = 12_000
@@ -99,6 +100,10 @@ class ContextBundle:
     chunks: tuple[AcceptedChunk, ...]
     sources: tuple[SourceRef, ...]
     style_excerpts: tuple[str, ...] = ()
+    # (number, whole text) of recent chapters, oldest first: only the slip check
+    # reads these, so they are not squeezed into the prompt text budget.
+    full_chapters: tuple[tuple[int, str], ...] = ()
+    relationships: tuple[dict[str, Any], ...] = ()
 
 
 async def build_story_context(
@@ -410,6 +415,10 @@ async def build_story_context(
         chunks=tuple(chunks),
         sources=tuple(sources),
         style_excerpts=style_excerpts,
+        full_chapters=tuple(
+            (row.number, row.text or "") for row in reversed(recent_rows[:FULL_CHAPTERS])
+        ),
+        relationships=tuple(getattr(recent_rows[0], "relationships", None) or ()) if recent_rows else (),
     )
 
 

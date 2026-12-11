@@ -166,6 +166,7 @@ async def publish_draft(
                 text=draft.current_text,
                 summary=_summary_for_job(job, draft),
                 universe_id=1,
+                relationships=await _relationships_for_chapter(session, job, draft, previous_number),
             )
             session.add(chapter)
             await session.flush()
@@ -490,6 +491,23 @@ def _analysis_for_job(job: GenerationJob, draft: ChapterDraft) -> dict[str, Any]
     if not isinstance(stage_result, dict):
         return {}
     return stage_result
+
+
+async def _relationships_for_chapter(
+    session: Any, job: GenerationJob, draft: ChapterDraft, previous_number: int | None
+) -> list[dict[str, Any]]:
+    """This chapter's relationship index, or the previous chapter's carried forward."""
+    value = (job.stage_progress or {}).get("relationships")
+    if value is None and draft.generation_job_id != job.id:
+        original = await session.get(GenerationJob, draft.generation_job_id)
+        value = ((original.stage_progress if original else None) or {}).get("relationships")
+    if value is None and previous_number:
+        result = await session.exec(
+            select(Chapter).where(Chapter.story_id == job.story_id, Chapter.number == previous_number)
+        )
+        previous = result.first()
+        value = getattr(previous, "relationships", None)
+    return value if isinstance(value, list) else []
 
 
 def _summary_for_job(job: GenerationJob, draft: ChapterDraft) -> str | None:

@@ -10,17 +10,18 @@ from urllib.parse import parse_qs, urlsplit
 OPENROUTER_BASE_URL_DEFAULT = "https://openrouter.ai/api/v1"
 CYDONIA = "thedrummer/cydonia-24b-v4.1"
 UNSLOPNEMO = "thedrummer/unslopnemo-12b"
-ALLOWED_MODELS = (CYDONIA, UNSLOPNEMO)
+DEEPSEEK = "deepseek/deepseek-v4.1-flash-1017"
+ALLOWED_MODELS = (DEEPSEEK, CYDONIA, UNSLOPNEMO)
 
-# Two-stage split: Cydonia (cheaper input, better instruction following, supports
-# JSON mode) plans and checks; UnslopNemo (cheaper output) writes the prose.
-OPENROUTER_WRITER_MODEL_DEFAULT = UNSLOPNEMO
-OPENROUTER_BRAIN_MODEL_DEFAULT = CYDONIA
-OPENROUTER_ANALYSIS_MODEL_DEFAULT = CYDONIA
-OPENROUTER_RERANKER_MODEL_DEFAULT = CYDONIA
-OPENROUTER_PROOFREADER_MODEL_DEFAULT = CYDONIA
+# One model does everything. Cydonia and UnslopNemo stay available by setting
+# the matching OPENROUTER_*_MODEL variable.
+OPENROUTER_WRITER_MODEL_DEFAULT = DEEPSEEK
+OPENROUTER_BRAIN_MODEL_DEFAULT = DEEPSEEK
+OPENROUTER_ANALYSIS_MODEL_DEFAULT = DEEPSEEK
+OPENROUTER_RERANKER_MODEL_DEFAULT = DEEPSEEK
+OPENROUTER_PROOFREADER_MODEL_DEFAULT = DEEPSEEK
 # Corrections (section rewrites, cliche fixes, extending short sections).
-OPENROUTER_REVISER_MODEL_DEFAULT = UNSLOPNEMO
+OPENROUTER_REVISER_MODEL_DEFAULT = DEEPSEEK
 
 
 @dataclass(frozen=True)
@@ -52,9 +53,9 @@ class Settings:
     # round can spend -- a job hit role_budget_exhausted on the analysis
     # role specifically, mid-revision, well before its writer/brain/
     # reranker budgets were anywhere close to their own ceilings.
-    OPENROUTER_MAX_CALLS: int = 44
+    OPENROUTER_MAX_CALLS: int = 49
     OPENROUTER_WRITER_MAX_CALLS: int = 28
-    OPENROUTER_BRAIN_MAX_CALLS: int = 3
+    OPENROUTER_BRAIN_MAX_CALLS: int = 8
     OPENROUTER_ANALYSIS_MAX_CALLS: int = 12
     OPENROUTER_RERANKER_MAX_CALLS: int = 1
     OPENROUTER_MAX_REVISIONS_PER_STAGE: int = 2
@@ -129,9 +130,9 @@ class Settings:
             OPENROUTER_JOB_TIMEOUT_MINUTES=_env_int(
                 "OPENROUTER_JOB_TIMEOUT_MINUTES", 60
             ),
-            OPENROUTER_MAX_CALLS=_env_int("OPENROUTER_MAX_CALLS", 44),
+            OPENROUTER_MAX_CALLS=_env_int("OPENROUTER_MAX_CALLS", 49),
             OPENROUTER_WRITER_MAX_CALLS=_env_int("OPENROUTER_WRITER_MAX_CALLS", 28),
-            OPENROUTER_BRAIN_MAX_CALLS=_env_int("OPENROUTER_BRAIN_MAX_CALLS", 3),
+            OPENROUTER_BRAIN_MAX_CALLS=_env_int("OPENROUTER_BRAIN_MAX_CALLS", 8),
             OPENROUTER_ANALYSIS_MAX_CALLS=_env_int("OPENROUTER_ANALYSIS_MAX_CALLS", 12),
             OPENROUTER_RERANKER_MAX_CALLS=_env_int("OPENROUTER_RERANKER_MAX_CALLS", 1),
             OPENROUTER_MAX_REVISIONS_PER_STAGE=_env_int(

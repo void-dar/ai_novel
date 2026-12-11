@@ -63,16 +63,15 @@ You can also upload them on the **References** tab. The writer copies their voic
 
 ## 7. Choosing the models
 
-Only two models are allowed:
+**DeepSeek V4.1 Flash 1017** (`deepseek/deepseek-v4.1-flash-1017`) plans, writes, checks and corrects. A 2,000-word chapter costs about half a cent to one cent.
 
-- **Cydonia** (`thedrummer/cydonia-24b-v4.1`) always plans and checks.
-- **UnslopNemo** (`thedrummer/unslopnemo-12b`) writes the prose by default, and always makes the corrections: rewriting flagged sections, fixing clichés and finishing sections that came out short.
+Before a chapter is saved, a slip check compares it with the last five chapters and fixes small contradictions (eye color, where an object is kept, typos).
 
-To have Cydonia write the prose as well (both cost about the same per chapter), add this line to `.env`:
+After each chapter, the app updates the relationship index: how each character privately stands toward the others (trust, affection, desire, respect, loyalty, fear, hatred, jealousy, control). The scores affect each other, and with each character's personality they decide which actions that character would take. It steers the next chapter, and you can read it at the bottom of the **Compendium** tab.
+
+Two other models are allowed: **Cydonia** (`thedrummer/cydonia-24b-v4.1`) and **UnslopNemo** (`thedrummer/unslopnemo-12b`). To have Cydonia write the prose, set this line in `.env` and run `docker compose up -d`:
 
     OPENROUTER_WRITER_MODEL=thedrummer/cydonia-24b-v4.1
-
-Then run `docker compose up -d`. Delete the line to go back to UnslopNemo.
 
 Other optional settings, with their defaults, are listed in `.env.example`. After changing `.env`, run `docker compose up -d`.
 

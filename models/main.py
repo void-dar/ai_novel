@@ -133,6 +133,10 @@ class Chapter(SQLModel, table=True):
     universe_id: int = Field(default=1)  # NEW: multiverse tracking
     story_id: Optional[int] = Field(default=None, foreign_key="story.id")
     generation_job_id: Optional[int] = Field(default=None, foreign_key="generationjob.id")
+    # The whole relationship index as it stands at the end of this chapter.
+    relationships: List[Dict[str, Any]] = Field(
+        default_factory=list, sa_type=JSON, sa_column_kwargs={"server_default": text("'[]'::json")}
+    )
 
     # Relationships
     appearances: List["ChapterAppearance"] = Relationship(back_populates="chapter")

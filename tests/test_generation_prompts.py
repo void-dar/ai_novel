@@ -212,7 +212,7 @@ class GenerationPromptTests(unittest.TestCase):
             section={"order": 0, "heading": "Arrival"},
         )
 
-        self.assertIn("direct statement", prompt.user)
+        self.assertIn("web serial", prompt.user)
         self.assertNotIn("not heard with his ears but felt", prompt.user)
         self.assertNotIn("the way a sailor reads currents", prompt.user)
 
@@ -228,9 +228,9 @@ class GenerationPromptTests(unittest.TestCase):
             section={"order": 0, "heading": "Arrival"},
         )
 
-        self.assertIn("one to three sentences", prompt.user)
-        self.assertIn("sprinted, not ran quickly", prompt.user)
-        self.assertIn("Vary sentence length", prompt.user)
+        self.assertIn("two to four sentences", prompt.user)
+        self.assertIn("calculates", prompt.user)
+        self.assertIn("flowing sentences", prompt.user)
 
     def test_writer_prompt_discourages_fake_profound_endings_and_synonym_cycling(self):
         # Same research pass as the pacing/negative-example fixes above:

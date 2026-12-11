@@ -74,7 +74,8 @@ class ValidationFinding(BaseModel):
     category: FindingCategory
     code: str = Field(min_length=1, max_length=80)
     message: str = Field(min_length=1, max_length=1000)
-    location: str | None = Field(default=None, max_length=200)
+    # Often a section heading, which may be as long as any heading.
+    location: str | None = Field(default=None, max_length=1000)
     blocking: bool
 
 
@@ -113,7 +114,7 @@ class SectionArtifact(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     order: int = Field(ge=0)
-    heading: str = Field(min_length=1, max_length=200)
+    heading: str = Field(min_length=1, max_length=1000)
     text: str = Field(min_length=1, max_length=50_000)
     summary: str | None = Field(default=None, max_length=1000)
 

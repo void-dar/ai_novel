@@ -901,6 +901,25 @@
               </li>
             </ul>
           </section>
+          <section class="panel" v-if="relationships.length">
+            <h2>Relationships</h2>
+            <p class="muted-copy">Where everyone privately stands after the latest chapter, from 0 to 10. Updated after each new chapter.</p>
+            <ul class="job-list">
+              <li v-for="item in relationships" :key="item.from + item.to" class="job-row">
+                <div>
+                  <strong>{{ item.from }} → {{ item.to }}</strong>
+                  <small><span v-for="score in relationshipScores" :key="score">{{ score }} {{ item[score] || 0 }} &nbsp; </span></small>
+                  <p v-if="item.feels">{{ item.feels }}</p>
+                  <p v-if="item.wants"><strong>Wants:</strong> {{ item.wants }}</p>
+                  <p v-if="item.hides"><strong>Hides:</strong> {{ item.hides }}</p>
+                  <p v-if="item.choices.would.length"><strong>Would:</strong> {{ item.choices.would.join('; ') }}</p>
+                  <p v-if="item.unaware"><strong>Doesn't know:</strong> {{ item.unaware }}</p>
+                  <p v-for="memory in item.memories || []" :key="memory.event"><strong>Remembers (chapter {{ memory.chapter }}):</strong> {{ memory.event }}</p>
+                  <p v-if="item.choices.almost.length"><strong>Almost:</strong> {{ item.choices.almost.join('; ') }}</p>
+                </div>
+              </li>
+            </ul>
+          </section>
         </div>
       </section>
 
@@ -1152,7 +1171,7 @@
           editChapterError: '', savingChapterEdit: false,
           storyCostUsd: null, storyCostLoading: false,
           rewritePreset: 'tighten', rewriteInstruction: '', rewrite: null, rewriteBusy: false, rewriteError: '',
-          compendium: [], compendiumError: '', entryDraft: null, newEntryKind: 'character', proseReport: null,
+          compendium: [], relationships: [], relationshipScores: ['trust', 'affection', 'desire', 'respect', 'loyalty', 'fear', 'hatred', 'jealousy', 'control'], compendiumError: '', entryDraft: null, newEntryKind: 'character', proseReport: null,
           compendiumKinds: {
             character: ['name', 'role', 'pronoun', 'race', 'power_level', 'age', 'description'],
             faction: ['name', 'type', 'realm', 'description', 'meta_info'],
@@ -1732,10 +1751,12 @@
         },
         compendiumPath(suffix = '') { return `/stories/${encodeURIComponent(this.selectedStoryId)}/compendium${suffix}`; },
         async loadCompendium() {
-          this.compendium = []; this.entryDraft = null; this.compendiumError = '';
+          this.compendium = []; this.relationships = []; this.entryDraft = null; this.compendiumError = '';
           if (!this.selectedStoryId) return;
           try { this.compendium = await this.request(this.compendiumPath()); }
           catch (_) { this.compendiumError = 'The compendium could not be loaded.'; }
+          try { this.relationships = await this.request(`/stories/${encodeURIComponent(this.selectedStoryId)}/relationships`); }
+          catch (_) { this.relationships = []; }
         },
         newEntry() { this.entryDraft = { kind: this.newEntryKind, id: null, fields: {}, locked: true }; },
         editEntry(entry) { this.entryDraft = { kind: entry.kind, id: entry.id, fields: { ...entry.fields }, locked: true }; },

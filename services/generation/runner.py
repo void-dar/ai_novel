@@ -64,6 +64,14 @@ _TRANSIENT_RETRY_CATEGORIES = {
     "provider_response",
 }
 _MAX_TRANSIENT_RETRIES = 2
+# An unattended multi-chapter run keeps trying through outages: only problems
+# that need the owner (or the owner's own cancel) end it.
+_MAX_CHAIN_RETRIES = 12
+_CHAIN_RETRY_DELAYS = (30, 60, 120, 300, 600, 900)
+_FRESH_AFTER_RETRIES = 3
+_FATAL_CATEGORIES = {
+    "provider_authentication", "provider_configuration", "provider_credits", "invalid_role", "cancelled",
+}
 
 
 class GenerationRunner:
@@ -95,11 +103,70 @@ class GenerationRunner:
             else:
                 if await self._recover_interrupted(job.id):
                     await self.enqueue(job.id)
+        await self._resume_stalled_chains()
+
+    async def _resume_stalled_chains(self) -> None:
+        """Pick an unattended run back up if the app stopped while it was stalled."""
+        try:
+            async with self._session_factory() as session:
+                result = await session.exec(select(GenerationJob).order_by(GenerationJob.id))
+                latest = {job.story_id: job for job in result.all()}
+            for job in latest.values():
+                if job.status in {"failed", "warning_review"} and (job.stage_progress or {}).get("chain_remaining", 0):
+                    self._later(self._keep_chain_alive(job.id, job.error_category, delay=5), job.id)
+        except Exception:
+            logger.exception("Could not look for stalled runs")
+
+    def _later(self, coroutine: Any, job_id: int) -> None:
+        key = -job_id
+        task = asyncio.create_task(coroutine, name=f"resume-{job_id}")
+        self._tasks[key] = task
+        task.add_done_callback(lambda _task, key=key: self._tasks.pop(key, None))
+
+    async def _keep_chain_alive(self, job_id: int, category: str | None, delay: float | None = None) -> bool:
+        """Restart the stalled chapter of a multi-chapter run. False if this is not one."""
+        try:
+            async with self._session_factory() as session:
+                job = await session.get(GenerationJob, job_id)
+                if job is None:
+                    return False
+                progress = job.stage_progress or {}
+                remaining = progress.get("chain_remaining", 0)
+                story_id, steering = job.story_id, job.steering
+            if not isinstance(remaining, int) or remaining <= 0:
+                return False
+            retries = progress.get("chain_retry_count", 0)
+            if category in _FATAL_CATEGORIES or retries >= _MAX_CHAIN_RETRIES:
+                logger.error("Unattended run stopped at job %s (%s, %s retries)", job_id, category, retries)
+                return True
+            await asyncio.sleep(_CHAIN_RETRY_DELAYS[min(retries, len(_CHAIN_RETRY_DELAYS) - 1)] if delay is None else delay)
+            from .jobs import start_job
+
+            async with self._session_factory() as session:
+                next_job = await start_job(
+                    session, story_id, steering, chain_remaining=remaining,
+                    use_style_reference=bool(progress.get("use_style_reference")),
+                    reference_book_id=progress.get("reference_book_id"),
+                    # Finished sections are kept at first; a chapter that keeps failing starts over.
+                    # Text that failed its checks would only be checked again.
+                    discard_previous_attempt=category == "generation_failed" or retries >= _FRESH_AFTER_RETRIES,
+                )
+            async with self._session_factory() as session:
+                async with session.begin():
+                    fresh = await session.get(GenerationJob, next_job.id, with_for_update=True)
+                    if fresh is not None:
+                        fresh.stage_progress = {**(fresh.stage_progress or {}), "chain_retry_count": retries + 1}
+                        session.add(fresh)
+            await self.enqueue(next_job.id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Could not resume the run after job %s", job_id)
+        return True
 
     async def shutdown(self, grace_seconds: float = 5.0) -> None:
         self._closed = True
-        for job_id in tuple(self._tasks):
-            await self._request_cancel(job_id)
+        # Jobs are left as they are, so the next start can resume them.
         for task in self._tasks.values():
             if not task.done():
                 task.cancel()
@@ -144,18 +211,23 @@ class GenerationRunner:
                 raise JobBudgetExceeded("draft_missing", "The validated draft could not be saved.")
             else:
                 await self._finish(job_id, "warning_review")
-                await self._retry_from_scratch(job_id)
+                if not await self._keep_chain_alive(job_id, "generation_failed"):
+                    await self._retry_from_scratch(job_id)
         except asyncio.CancelledError:
-            await self._finish_cancelled(job_id)
+            if not self._closed:
+                await self._finish_cancelled(job_id)
             raise
         except JobBudgetExceeded as exc:
             await self._finish_with_draft(job_id, exc.category, str(exc))
-            await self._retry_after_transient_failure(job_id, exc.category)
+            if not await self._keep_chain_alive(job_id, exc.category):
+                await self._retry_after_transient_failure(job_id, exc.category)
         except Exception as exc:
             # Only known local-safe exceptions are reflected in persistent state.
             logger.exception("Generation job %s failed", job_id)
             category, message = _safe_error(exc)
             await self._finish_with_draft(job_id, category, message)
+            if await self._keep_chain_alive(job_id, category):
+                return
             await self._retry_after_transient_failure(job_id, category)
             if category == "generation_failed":
                 await self._retry_from_scratch(job_id)

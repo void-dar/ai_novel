@@ -677,7 +677,7 @@ class GenerationPipelineTests(unittest.IsolatedAsyncioTestCase):
             writer_output_tokens=256,
         )
 
-        self.assertEqual(transport.roles, ["brain", "brain", "writer", "analysis", "proofreader", "analysis"])
+        self.assertEqual(transport.roles, ["brain", "brain", "writer", "analysis", "analysis", "proofreader", "analysis", "analysis"])
         self.assertEqual(saved[:3], ["plan", "contract", "sections"])
         self.assertIn("saved chapter target is 5 words", transport.plan_prompt or "")
         self.assertIn("target_word_count to exactly this value", transport.contract_prompt or "")
